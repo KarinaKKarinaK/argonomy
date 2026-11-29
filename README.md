@@ -32,6 +32,27 @@ A model key (Gemini) goes into the viewer's Settings. Setting up a real arm and 
 
 If `pnpm install` fails with "Failed to switch pnpm", the pinned pnpm did not finish installing itself. Run `node install.js` inside `~/Library/pnpm/.tools/pnpm/12.16.1/node_modules/pnpm` and try again.
 
+## Loops workbench
+`loops/` is a workbench for comparing agent loops on the same arm. It runs beside the Argonomy viewer.
+
+| Part | What it is |
+|------|-----------|
+| `loops/loops.sh` | One command for everything: `station`, `sim`, `viewer [stock|argonomy|all]`, `ui`, `run <loop> "task"`, `status`, `stop` |
+| `loops/loops_ui.py`, `loops_studio.html` | The studio on http://127.0.0.1:8790/. Settings, camera and arm, and a prompt box. Its `/viewer/` page is RUA's viewer with a switch between the stock viewer and the Argonomy one. |
+| `loops/rua_eval/` | Agent architectures in Python (`react`, `harness`, `amp`, `embo` and others), run on the same RUA tools and the same budget. On simulated tasks it scores from the simulator's physics, not from the agent's own report. |
+| `loops/setup.sh` | Builds both viewers, syncs `rua_eval`, creates `loops/.env` |
+
+```sh
+cd loops && ./setup.sh                 # then put GEMINI_API_KEY in loops/.env, never commit it
+./loops.sh station && ./loops.sh viewer all && ./loops.sh ui
+./loops.sh run harness "Describe what you can observe. Keep the arm still."
+SIM=1 ./loops.sh run react "task"      # dry run on RUA's no-physics stand-in arm
+cd rua_eval && uv run pytest           # its own tests, with a fake model
+```
+Ports: station 8792, stand-in arm 8892, stock viewer 8793, Argonomy viewer 8794, studio 8790. Do not run a `loops.sh run` while a viewer run is active: both would drive the arm.
+
+`loops.sh station` was written for a 12 V arm from Hebbian's registry. For our own 7.4 V follower arm, start the station with `scripts/station_7v4.sh` first, then use the rest of `loops.sh` as usual. See [docs/ARM.md](docs/ARM.md).
+
 ## Tests
 ```sh
 cd rua-checkout && pnpm test:viewer
@@ -54,15 +75,19 @@ All paths are under `examples/typescript/` in RUA.
 | `viewer/src/features/agent/agent-control.tsx`, `use-agent-run.ts`, `agent-api.ts` | Wire the panel in |
 
 ## What is real, what is simulated
-| Part | Status on 29 Nov 2026, 12:00 SGT |
+| Part | Status on 29 Nov 2026, 13:50 SGT |
 |------|-----------------------------------|
 | Lessons, steering, follow-up in RUA's agent and viewer server | Real code. Tested with a scripted model and station. |
 | Operator panel in the viewer | Real. Opened in a browser, a lesson added from the page. |
 | Hold to talk | Written. Not yet tried with a microphone. |
 | A run with Gemini | Not yet done |
-| A run on a real SO-101 with cameras | Not yet done. So far only RUA's no-physics stand-in arm. |
+| Our follower arm (serial 5C93149043) | Motors numbered, calibrated, and recognised by a RUA station: arm `disabled`, no fault, readings match the calibration pose (29 Nov, 13:42). No powered run yet. |
+| A run on a real SO-101 with cameras, in the Argonomy viewer | Not yet done |
+| Loops workbench | Merged from the `loops-studio` branch at 13:50. Not re-run by us after the merge, apart from the RUA patch it carries. |
 
 ## Also in this repo
+`setup/rua_hackathon_skill/` is Hebbian's hackathon setup guide, kept for reference.
+
 `argonomy/`, `run.py`, `web/` and `tests/test_argonomy.py` are an earlier Python prototype of the same behaviour on a fake table. Run `python3 tests/test_argonomy.py` and `python3 run.py`. It is kept as a reference and is not part of the demo.
 
 ## Stack
