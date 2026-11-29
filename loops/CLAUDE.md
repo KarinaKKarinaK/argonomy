@@ -5,7 +5,7 @@ and the Argonomy viewer on one real SO-101 arm, through a Hebbian RUA 0.1.11 sta
 
 ## First time on a new machine
 1. Install: git, node 24 + pnpm, uv (Python 3.12), and plug in the arm + wrist camera.
-2. `cd loops && ./setup.sh` — builds both viewers, syncs rua_eval, creates `loops/.env`.
+2. `cd loops && ./setup.sh` (also fetches the HABIT submodule; or clone with `--recurse-submodules`) — builds both viewers, syncs rua_eval, creates `loops/.env`.
 3. Put `GEMINI_API_KEY=...` in `loops/.env`. Never commit it.
 4. `./loops.sh station && ./loops.sh viewer all && ./loops.sh ui`, then open http://127.0.0.1:8790/.
 
@@ -18,6 +18,7 @@ and the Argonomy viewer on one real SO-101 arm, through a Hebbian RUA 0.1.11 sta
 | `loops/rua/` | Stock RUA viewer (gitignored; setup.sh clones it at a pinned commit + `patches/stock-viewer-csp.patch`) |
 | `rua-checkout/` (repo root) | Argonomy RUA viewer (gitignored; `scripts/setup_rua.sh` = v0.1.11 + `rua/argonomy.patch`) |
 | `loops/.loops/` | Logs of the background processes |
+| `HABIT-policy-training/` (repo root) | Git submodule pinned to HABIT-dataset/HABIT-policy-training: π0.5 (`PI05/`, OpenPI) and GR00T N1.6 (`Gr00t-N1.6/`) fine-tuning on the HABIT dataset. Upstream code, unmodified; see its README. Training needs a CUDA GPU, not the Mac. To change it, fork upstream and repoint the submodule |
 
 Ports: station 8792 (media 8781), stand-in arm 8892 (media 8881), stock viewer 8793, Argonomy viewer 8794, studio 8790.
 
