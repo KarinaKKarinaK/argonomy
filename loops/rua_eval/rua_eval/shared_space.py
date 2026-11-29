@@ -424,10 +424,12 @@ class SharedSpaceTools(RobotTools):
 
 
 def guard_from_environment(cameras: Sequence[str], model: str | None, enabled: bool) -> HumanGuard | None:
-    """The guard when enabled and a camera is available: GUARD_CAMERA, else front, else the first."""
+    """The guard when enabled and a camera is available: GUARD_CAMERA, else a phone, else front, else the first."""
     if not enabled or not cameras:
         return None
-    camera = os.environ.get("GUARD_CAMERA") or ("front" if "front" in cameras else cameras[0])
+    # A phone's exo view (phone_<label>) sees the person best; then a front camera; then any.
+    phones = [c for c in cameras if c.startswith("phone_")]
+    camera = os.environ.get("GUARD_CAMERA") or (phones[0] if phones else "front" if "front" in cameras else cameras[0])
     detector_model = os.environ.get("GUARD_MODEL") or DEFAULT_GUARD_MODEL
     del model  # the agent's model is usually slower; GUARD_MODEL overrides the default
     return HumanGuard(GeminiPersonDetector(detector_model), camera)

@@ -38,6 +38,13 @@ Code: `loops/rua_eval/rua_eval/shared_space.py` (tests: `tests/test_shared_space
   `[base_poses]` before powered motion, then
   `PROFILE=profiles/so101-two-arms.toml CAMERAS="left_wrist=USB HD Camera;right_wrist=USB HD Camera#2;front=<name>" ./loops.sh station`.
   `CAMERAS` entries are `name=<camera name>`, `<name>#2` for the second camera of that name, or a device number.
+- Phone exo camera (LiveKit): phones need LiveKit Cloud (`lk cloud auth`, or `LIVEKIT_URL=wss://…`,
+  `LIVEKIT_API_KEY`, `LIVEKIT_API_SECRET` in `loops/.env`); loops.sh then starts the station on LiveKit
+  (`LIVEKIT=0/1` overrides), otherwise local-only. `./loops.sh phone exo` prints a one-hour invite URL; the
+  feed is `phone_exo`. `PHONES=exo ./loops.sh run ...` adds it to the agent's cameras, and the guard prefers it.
+  Every camera in a run is required by the lease: if the phone drops, RUA stops the arms.
+- Target task: a person collaborating with both arms, zero-shot (no training) in-context learning with one
+  Gemini model driving both arms: `PHONES=exo HUMAN_ROLE=collaborator ./loops.sh run harness "..."`.
 - RUA 0.1.11 limits: a two-arm profile shares ONE set of joint offsets and gripper endpoints (the generator uses the
   left arm's and prints how far the right's differ); RUA's own `preview_pose` previews only the selected arm
   (shared_space routes it by an `arm` argument).

@@ -219,3 +219,12 @@ def test_a_failing_guard_says_so(monkeypatch: pytest.MonkeyPatch) -> None:
     robot = tools(FakeStation([40]), guard=HumanGuard(Broken(), "front", period_seconds=0.01))
     [result] = asyncio.run(robot.execute([RobotToolCall("m", "action_sequence", {"steps": []})]))
     assert result.text.startswith("WARNING: the human guard could not check") and "quota exceeded" in result.text
+
+
+def test_the_guard_watches_the_phone_exo_view_first(monkeypatch: pytest.MonkeyPatch) -> None:
+    from rua_eval.shared_space import guard_from_environment
+
+    monkeypatch.delenv("GUARD_CAMERA", raising=False)
+    assert guard_from_environment(["left_wrist", "right_wrist", "phone_exo"], "m", True).camera == "phone_exo"
+    assert guard_from_environment(["wrist", "front"], "m", True).camera == "front"
+    assert guard_from_environment(["wrist"], "m", False) is None

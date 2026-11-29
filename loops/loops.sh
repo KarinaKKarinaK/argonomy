@@ -17,6 +17,8 @@
 #   SIM=2 HUMAN_ROLE=supervisor ./loops.sh run harness "put the cup where I point"
 #   ./loops.sh profile2 <left-serial> <right-serial>   write profiles/so101-two-arms.toml for two real arms
 #   PROFILE=profiles/so101-two-arms.toml CAMERAS="left_wrist=USB HD Camera;right_wrist=USB HD Camera#2;front=<name>" ./loops.sh station
+#   ./loops.sh phone exo                   invite a phone camera (needs LiveKit Cloud); its feed is phone_exo
+#   PHONES=exo HUMAN_ROLE=collaborator ./loops.sh run harness "task"   the agent also sees phone_exo
 #
 # Settings (environment): GEMINI_MODEL (gemini-4-neon), MAX_TURNS (30), MAX_SECONDS (600),
 # START (current: no reset move; or 5 joint angles in radians),
@@ -24,7 +26,9 @@
 # CAMERAS ("name=<camera name, name#2 for the second of that name, or device number>;...",
 #   default "wrist=$WRIST_CAMERA_NAME"), PROFILE (station profile; default: the registered arm),
 # ARMS (default: every arm the station serves), HUMAN_ROLE (collaborator|coworker|supervisor),
-# GUARD (1/0: stop the arms while a person is near; default on for coworker), GUARD_CAMERA, GUARD_MODEL.
+# GUARD (1/0: stop the arms while a person is near; default on for coworker), GUARD_CAMERA, GUARD_MODEL,
+# LIVEKIT (1/0; default 1 when LIVEKIT_URL is in the environment or .env, or `lk cloud auth` was run:
+#   the station then streams through LiveKit, which phone cameras need), PHONES (phone labels, comma-separated).
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -89,6 +93,16 @@ try:
     print(",".join(a["arm"] for a in json.load(sys.stdin)["arms"]))
 except Exception:
     print("")'
+}
+
+livekit_on() {  # phone cameras need the station on LiveKit Cloud, not --local-only-no-remote-cameras
+  case "${LIVEKIT:-auto}" in
+    1) return 0 ;;
+    0) return 1 ;;
+  esac
+  [ -n "${LIVEKIT_URL:-}" ] && return 0
+  grep -qs '^LIVEKIT_URL=' "$HERE/.env" "$HERE/../.env" && return 0
+  [ -f "$HOME/.livekit/cli-config.yaml" ]
 }
 
 camera_specs() {  # CAMERAS as name=value lines
@@ -156,9 +170,15 @@ cmd_station() {
     [ -f "$PROFILE" ] || { echo "no profile at $PROFILE (./loops.sh profile2 makes a two-arm one)" >&2; exit 1; }
     flags+=(--profile "$(cd "$(dirname "$PROFILE")" && pwd)/$(basename "$PROFILE")")
   fi
+  if livekit_on; then
+    echo "cameras stream through LiveKit (phone cameras: ./loops.sh phone <label>)"
+  else
+    flags+=(--local-only-no-remote-cameras)
+    echo "local cameras only (no LiveKit settings found; phone cameras need LIVEKIT_URL etc. in .env)"
+  fi
   echo "starting the station (${flags[*]}), log: $STATE/station.log"
   (cd "$(viewer_dir stock)" && nohup uvx --from "hebbian-rua==$RUA_VERSION" rua serve \
-     --local-only-no-remote-cameras "${flags[@]}" >"$STATE/station.log" 2>&1 &)
+     "${flags[@]}" >"$STATE/station.log" 2>&1 &)
   wait_for "$STATION_URL/state" 60 station
   echo "station up: $(arm_line)"
 }
@@ -202,6 +222,8 @@ cmd_run() {
     cameras=(--camera none); echo "SIM=${SIM}: the no-physics stand-in, no cameras, no hardware"
   else
     while IFS= read -r name; do cameras+=(--camera "${name%%=*}"); done <<<"$(camera_specs)"
+    local phone
+    for phone in $(printf '%s' "${PHONES:-}" | tr ',' ' '); do cameras+=(--camera "phone_$phone"); done
   fi
   local arms="${ARMS:-$(station_arms)}"
   [ -n "$arms" ] || arms=arm
@@ -240,6 +262,23 @@ cmd_sim2() {
   echo "two stand-in arms up on $SIM2_URL; run loops against them with SIM=2"
 }
 
+cmd_phone() {  # a one-hour invite for a phone camera; open the URL on the phone and Start streaming
+  local label="${1:-}"
+  [[ "$label" =~ ^[a-z0-9_]{1,34}$ ]] || { echo "usage: $0 phone <label>  (lowercase letters, digits, _; the feed is phone_<label>)" >&2; exit 2; }
+  up "$STATION_URL/state" || { echo "station is down: run $0 station (with LiveKit settings)" >&2; exit 1; }
+  local answer
+  answer="$(curl -s -m 10 "$STATION_URL/media/phone-invites" --json "{\"label\":\"$label\"}")" || true
+  printf '%s' "$answer" | python3 -c '
+import json, sys
+text = sys.stdin.read()
+try:
+    url = json.loads(text)["url"]
+except Exception:
+    sys.exit("the station refused the invite (phone cameras need the station on LiveKit Cloud): " + text[:300])
+print("Open on the phone (valid about an hour), allow the camera, then Start streaming:\n  " + url)'
+  echo "Feed: phone_$label. Use it in runs with PHONES=$label (it also becomes the guard camera)."
+}
+
 cmd_profile2() {
   [ $# -eq 2 ] || { echo "usage: $0 profile2 <left USB serial> <right USB serial>" >&2; exit 2; }
   uv run --no-project --python 3.12 python "$HERE/profiles/two_arms_profile.py" "$1" "$2" "$HERE/profiles/so101-two-arms.toml"
@@ -273,6 +312,7 @@ case "${1:-status}" in
   sim) cmd_sim ;;
   sim2) cmd_sim2 ;;
   profile2) shift; cmd_profile2 "$@" ;;
+  phone) shift; cmd_phone "$@" ;;
   ui) cmd_ui ;;
-  *) sed -n '2,32p' "$0"; exit 2 ;;
+  *) sed -n '2,/^set -euo/p' "$0" | sed '$d'; exit 2 ;;
 esac
