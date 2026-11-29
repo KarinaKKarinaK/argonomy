@@ -71,7 +71,19 @@ def main() -> None:
         help="'current' (real arm: no reset move, start where it is) or 5 joint angles in radians, "
         "comma-separated; default: the swung-aside start pose",
     )
-    run.add_argument("--arm", default="follower")
+    run.add_argument(
+        "--arm", default="follower",
+        help="the arm to control, or several comma-separated (left,right) for a two-arm station",
+    )  # fmt: skip
+    run.add_argument(
+        "--human-role", choices=["collaborator", "coworker", "supervisor"], default=None,
+        help="a person shares the workspace (HABIT's roles): adds role rules and wait_for_human",
+    )  # fmt: skip
+    run.add_argument(
+        "--guard", action=argparse.BooleanOptionalAction, default=None,
+        help="stop every arm while a person is near the robot (default: on for coworker); "
+        "GUARD_CAMERA and GUARD_MODEL pick the camera and the detector model",
+    )  # fmt: skip
     run.add_argument("--server", default=DEFAULT_SERVER)
     run.add_argument(
         "--sim-control", default=DEFAULT_SIM_CONTROL
@@ -141,7 +153,9 @@ def main() -> None:
             output=output,
             station_url=arguments.server,
             sim_url=arguments.sim_control,
-            arm=arguments.arm,
+            arms=[arm for arm in arguments.arm.split(",") if arm],
+            human_role=arguments.human_role,
+            guard=arguments.guard if arguments.guard is not None else arguments.human_role == "coworker",
             # --camera none: no cameras (RUA's no-physics stand-in arm has none)
             cameras=[]
             if arguments.camera == ["none"]

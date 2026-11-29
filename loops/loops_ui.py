@@ -54,6 +54,7 @@ asyncio.run(main(sys.argv[1], sys.argv[2]))
 HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailers",
        "transfer-encoding", "upgrade", "content-length", "host"}
 AGENTS = ["amp", "harness", "embo", "react", "noop"]
+ROLES = ["", "collaborator", "coworker", "supervisor"]  # a person in the workspace (rua_eval/shared_space.py)
 MODELS = ["gemini-4-neon", "gemini-4-hydrogen", "gemini-4-carbon", "gemini-4-argon"]
 
 
@@ -96,14 +97,17 @@ class Run:
     def active(self) -> bool:
         return self.process is not None and self.process.poll() is None
 
-    def start(self, agent: str, task: str, sim: bool, model: str, max_turns: int, max_seconds: int) -> None:
+    def start(self, agent: str, task: str, sim: bool, model: str, max_turns: int, max_seconds: int,
+              human_role: str = "") -> None:
         with self.lock:
             if self.active():
                 raise RuntimeError("a run is already going")
             env = {**os.environ, "PYTHONUNBUFFERED": "1", "GEMINI_MODEL": model,
-                   "MAX_TURNS": str(max_turns), "MAX_SECONDS": str(max_seconds), "SIM": "1" if sim else "0"}
+                   "MAX_TURNS": str(max_turns), "MAX_SECONDS": str(max_seconds), "SIM": "1" if sim else "0",
+                   "HUMAN_ROLE": human_role}
             self.output = ""
-            self.label = f"{agent} on {'the stand-in arm' if sim else 'the REAL arm'}: {task}"
+            self.label = (f"{agent} on {'the stand-in arm' if sim else 'the REAL arm'}"
+                          + (f", person as {human_role}" if human_role else "") + f": {task}")
             self.started = time.time()
             self.process = subprocess.Popen(
                 [LOOPS, "run", agent, task], cwd=HERE, env=env, stdin=subprocess.PIPE,
@@ -403,8 +407,11 @@ class Handler(BaseHTTPRequestHandler):
                 agent = body.get("agent")
                 if not task or agent not in AGENTS:
                     raise ValueError("choose a loop and write a task")
+                role = str(body.get("human_role") or "")
+                if role not in ROLES:
+                    raise ValueError(f"unknown person role {role!r}")
                 RUN.start(agent, task, bool(body.get("sim")), str(body.get("model") or MODELS[0]),
-                          int(body.get("max_turns") or 30), int(body.get("max_seconds") or 600))
+                          int(body.get("max_turns") or 30), int(body.get("max_seconds") or 600), role)
                 self.send_json({"ok": True})
             elif self.path == "/loops/api/run/answer":
                 RUN.answer(str(body.get("text", "")))

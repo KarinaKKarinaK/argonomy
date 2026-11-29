@@ -37,6 +37,23 @@ RECORD_TAIL_SECONDS = 1.5  # keep the settled end state in the video
 DEBRIEF_SECONDS = 600.0  # an agent's debrief after scoring (agents/code.py)
 
 
+def start_pose_for(arm: str, start_joints: list[float]) -> list[float]:
+    """A right arm mirrors the start pose's shoulder pan, so both arms swing outward,
+    away from each other, rather than one swinging into the other's half."""
+    if arm.startswith("right"):
+        return [-start_joints[0], *start_joints[1:]]
+    return list(start_joints)
+
+
+async def hold_where_it_is(station: StationClient, lease: Lease, arm: str) -> None:
+    """Real arm, --start-joints current: enable it if needed and end anything left running."""
+    if (await station.arm(arm).state()).mode != ArmMode.holding:
+        enabled = await station.arm(arm).enable()
+        if not enabled.completed:
+            raise ResetFailed(f"Could not enable {arm}: {enabled}")
+    await lease.stop_arm(arm)
+
+
 class ResetFailed(RuntimeError):
     """The arm could not be brought to the start pose; later episodes would be invalid."""
 
@@ -94,21 +111,23 @@ async def run_episode(
     output: Path,
     record_video: bool = False,
     start_joints: list[float] | str | None = None,
+    arms: list[str] | None = None,
+    human_role: str | None = None,
+    guard: bool = False,
 ) -> dict:
     setup = task.setup(seed)
+    arms = list(arms or [arm])
     if start_joints == "current":  # real arm: start wherever the operator left it
-        if (await station.arm(arm).state()).mode != ArmMode.holding:
-            enabled = await station.arm(arm).enable()
-            if not enabled.completed:
-                raise ResetFailed(f"Could not enable {arm}: {enabled}")
-        await lease.stop_arm(arm)
+        for each in arms:
+            await hold_where_it_is(station, lease, each)
     else:
         if hasattr(sim, "start_joints"):  # the Isaac bench resets its own scene
             start = await sim.start_joints()
         else:
             start = start_joints if isinstance(start_joints, list) else START_JOINTS
             await sim.arrange({})  # nothing left for the arm to catch on its way back
-        await reset_arm(station, lease, arm, start)
+        for each in arms:
+            await reset_arm(station, lease, each, start_pose_for(each, start) if len(arms) > 1 else start)
     await sim.arrange(setup.scene)
     await asyncio.sleep(CAMERA_REFRESH_SECONDS)
     name = f"{task.name}-{seed}"
@@ -134,6 +153,9 @@ async def run_episode(
         log=log,
         sim=sim,
         setup=setup,
+        arms=tuple(arms),
+        human_role=human_role,
+        guard=guard,
     )
     error = None
     try:
@@ -144,7 +166,8 @@ async def run_episode(
         result, error = AgentResult(report=str(exception)[:400]), f"{type(exception).__name__}: {exception}"
     duration = time.monotonic() - started
     if error:
-        await lease.stop_arm(arm)
+        for each in arms:
+            await lease.stop_arm(each)
         log("error", error=error)
 
     if recorder is not None:
@@ -172,6 +195,9 @@ async def run_episode(
         "input_tokens": result.input_tokens,
         "output_tokens": result.output_tokens,
         "recoveries": result.recoveries,
+        "yields": result.yields,
+        "arms": arms,
+        "human_role": human_role,
         "error": error,
         "report": result.report,
         "instruction": setup.instruction,
@@ -202,12 +228,18 @@ async def run_benchmark(
     output: Path,
     station_url: str,
     sim_url: str,
-    arm: str,
+    arm: str | None = None,
     cameras: list[str],
     sim: SimControl | None = None,
     record_video: bool = False,
     start_joints: list[float] | str | None = None,
+    arms: list[str] | None = None,
+    human_role: str | None = None,
+    guard: bool = False,
 ) -> list[dict]:
+    arms = list(arms or ([arm] if arm else []))
+    if not arms:
+        raise ValueError("run_benchmark needs arm or arms")
     (output / "images").mkdir(parents=True)
     (output / "transcripts").mkdir()
     config = {
@@ -219,6 +251,9 @@ async def run_benchmark(
         "cameras": cameras,
         "record_video": record_video,
         "start_joints": start_joints,
+        "arms": arms,
+        "human_role": human_role,
+        "guard": guard,
     }
     (output / "config.json").write_text(json.dumps(config, indent=2))
     sim = sim or SimControl(sim_url)
@@ -234,7 +269,10 @@ async def run_benchmark(
                         agent=agent,
                         task=task,
                         seed=seed,
-                        arm=arm,
+                        arm=arms[0],
+                        arms=arms,
+                        human_role=human_role,
+                        guard=guard,
                         cameras=cameras,
                         budget=budget,
                         model=model,

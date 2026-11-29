@@ -12,22 +12,40 @@
 #   ./loops.sh sim                         start RUA's no-physics stand-in arm (no hardware) on :8892
 #   SIM=1 ./loops.sh run harness "task"    dry-run any loop against the stand-in instead of the real arm
 #
+# Two arms and a person (HABIT-style; rua_eval/rua_eval/shared_space.py):
+#   ./loops.sh sim2                        two stand-in arms (left, right) on :8893
+#   SIM=2 HUMAN_ROLE=supervisor ./loops.sh run harness "put the cup where I point"
+#   ./loops.sh profile2 <left-serial> <right-serial>   write profiles/so101-two-arms.toml for two real arms
+#   PROFILE=profiles/so101-two-arms.toml CAMERAS="left_wrist=USB HD Camera;right_wrist=USB HD Camera#2;front=<name>" ./loops.sh station
+#
 # Settings (environment): GEMINI_MODEL (gemini-4-neon), MAX_TURNS (30), MAX_SECONDS (600),
 # START (current: no reset move; or 5 joint angles in radians),
-# WRIST_CAMERA_NAME ("USB HD Camera", looked up at each start) or WRIST_CAMERA (a device number).
+# WRIST_CAMERA_NAME ("USB HD Camera", looked up at each start) or WRIST_CAMERA (a device number),
+# CAMERAS ("name=<camera name, name#2 for the second of that name, or device number>;...",
+#   default "wrist=$WRIST_CAMERA_NAME"), PROFILE (station profile; default: the registered arm),
+# ARMS (default: every arm the station serves), HUMAN_ROLE (collaborator|coworker|supervisor),
+# GUARD (1/0: stop the arms while a person is near; default on for coworker), GUARD_CAMERA, GUARD_MODEL.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 STATE="$HERE/.loops"
 SIM_URL="http://127.0.0.1:8892"
-if [ "${SIM:-0}" = 1 ]; then STATION_URL="$SIM_URL"; else STATION_URL="http://127.0.0.1:8792"; fi
+SIM2_URL="http://127.0.0.1:8893"
+case "${SIM:-0}" in
+  1) STATION_URL="$SIM_URL" ;;
+  2) STATION_URL="$SIM2_URL" ;;
+  *) STATION_URL="http://127.0.0.1:8792" ;;
+esac
 RUA_VERSION="0.1.11"
 mkdir -p "$STATE"
 
 viewer_dir() {
   case "$1" in
-    stock) echo "${STOCK_RUA:-$HERE/rua}" ;;                 # made by ./setup.sh
-    argonomy) echo "${ARGONOMY_RUA:-$HERE/../rua-checkout}" ;;  # made by scripts/setup_rua.sh
+    stock) echo "${STOCK_RUA:-$HERE/rua}" ;;
+    argonomy)  # repo clone: ../rua-checkout (scripts/setup_rua.sh); Desktop: the clone's checkout
+      if [ -n "${ARGONOMY_RUA:-}" ]; then echo "$ARGONOMY_RUA"
+      elif [ -d "$HERE/../rua-checkout" ]; then echo "$HERE/../rua-checkout"
+      else echo "$HERE/robotics-hackathon-singapore/rua-checkout"; fi ;;
     *) echo "" ;;
   esac
 }
@@ -59,10 +77,39 @@ arm_line() {
   curl -s -m 2 "$STATION_URL/state" | python3 -c '
 import json, sys
 try:
-    a = json.load(sys.stdin)["arms"][0]
-    print(a["arm"] + ": " + a["mode"])
+    print(", ".join(a["arm"] + ": " + a["mode"] for a in json.load(sys.stdin)["arms"]))
 except Exception:
     print("no arm feedback yet")'
+}
+
+station_arms() {  # the station's arm names, comma-separated
+  curl -s -m 2 "$STATION_URL/state" | python3 -c '
+import json, sys
+try:
+    print(",".join(a["arm"] for a in json.load(sys.stdin)["arms"]))
+except Exception:
+    print("")'
+}
+
+camera_specs() {  # CAMERAS as name=value lines
+  printf '%s\n' "${CAMERAS:-wrist=${WRIST_CAMERA:-${WRIST_CAMERA_NAME:-USB HD Camera}}}" | tr ';' '\n' | sed '/^ *$/d'
+}
+
+camera_flags() {  # --camera, name=device lines for CAMERAS; macOS renumbers cameras, so look names up
+  local devices; devices="$(uvx --from "hebbian-rua==$RUA_VERSION" rua camera-devices 2>/dev/null || echo '[]')"
+  camera_specs | DEVICES="$devices" python3 -c '
+import json, os, sys
+devices = json.loads(os.environ["DEVICES"])
+for line in sys.stdin:
+    name, _, value = line.strip().partition("=")
+    if value.isdigit():
+        print(f"--camera\n{name}={value}"); continue
+    label, _, nth = value.partition("#")
+    matches = [d["device"] for d in devices if d["name"] == label]
+    index = int(nth or 1) - 1
+    if index >= len(matches):
+        sys.exit(f"no camera named {value!r} for {name}; is it plugged in? Cameras: " + ", ".join(d["name"] for d in devices))
+    print(f"--camera\n{name}={matches[index]}")'
 }
 
 viewer_run_state() {  # "running" if either viewer has an agent run going
@@ -100,18 +147,18 @@ cmd_status() {
 
 cmd_station() {
   if up "$STATION_URL/state"; then echo "station already up: $(arm_line)"; return; fi
-  # macOS renumbers cameras between starts, so find the wrist camera by name each time.
-  local device="${WRIST_CAMERA:-}"
-  if [ -z "$device" ]; then
-    device="$(uvx --from "hebbian-rua==$RUA_VERSION" rua camera-devices 2>/dev/null | python3 -c '
-import json, os, sys
-name = os.environ.get("WRIST_CAMERA_NAME", "USB HD Camera")
-print(next((d["device"] for d in json.load(sys.stdin) if d["name"] == name), ""))')"
-    [ -n "$device" ] || { echo "no camera named '${WRIST_CAMERA_NAME:-USB HD Camera}'; is it plugged in? (set WRIST_CAMERA=<device> to override)" >&2; exit 1; }
+  # macOS renumbers cameras between starts, so find each camera by name each time.
+  local flags=() line listing
+  listing="$(camera_flags)" || exit 1
+  while IFS= read -r line; do [ -n "$line" ] && flags+=("$line"); done <<<"$listing"
+  [ "${#flags[@]}" -gt 0 ] || { echo "no cameras resolved (CAMERAS)" >&2; exit 1; }
+  if [ -n "${PROFILE:-}" ]; then
+    [ -f "$PROFILE" ] || { echo "no profile at $PROFILE (./loops.sh profile2 makes a two-arm one)" >&2; exit 1; }
+    flags+=(--profile "$(cd "$(dirname "$PROFILE")" && pwd)/$(basename "$PROFILE")")
   fi
-  echo "starting the station (wrist camera = device $device), log: $STATE/station.log"
+  echo "starting the station (${flags[*]}), log: $STATE/station.log"
   (cd "$(viewer_dir stock)" && nohup uvx --from "hebbian-rua==$RUA_VERSION" rua serve \
-     --local-only-no-remote-cameras --camera "wrist=$device" >"$STATE/station.log" 2>&1 &)
+     --local-only-no-remote-cameras "${flags[@]}" >"$STATE/station.log" 2>&1 &)
   wait_for "$STATION_URL/state" 60 station
   echo "station up: $(arm_line)"
 }
@@ -144,18 +191,30 @@ cmd_run() {
     echo "usage: $0 run amp|harness|embo|react|<rua_eval agent> \"task\" [options]" >&2; exit 2; }
   shift 2
   local agent; agent="$(agent_for "$name")"
-  up "$STATION_URL/state" || { echo "station is down: run $0 $([ "${SIM:-0}" = 1 ] && echo sim || echo station)" >&2; exit 1; }
+  local start_command=station
+  case "${SIM:-0}" in 1) start_command=sim ;; 2) start_command=sim2 ;; esac
+  up "$STATION_URL/state" || { echo "station is down: run $0 $start_command" >&2; exit 1; }
   if [ "$(viewer_run_state)" = "running" ]; then
     echo "a viewer agent run is going; stop it first (both would drive the arm)" >&2; exit 1
   fi
-  local camera=wrist
-  if [ "${SIM:-0}" = 1 ]; then camera=none; echo "SIM=1: the no-physics stand-in arm, no cameras, no hardware"; fi
-  echo "agent: $agent  model: ${GEMINI_MODEL:-gemini-4-neon}  start: ${START:-current}  $(arm_line)"
-  [ "${SIM:-0}" = 1 ] || echo "In the viewer, leave Manual mode (disable the arm there) so rua_eval can take control."
+  local cameras=() name
+  if [ "${SIM:-0}" != 0 ]; then
+    cameras=(--camera none); echo "SIM=${SIM}: the no-physics stand-in, no cameras, no hardware"
+  else
+    while IFS= read -r name; do cameras+=(--camera "${name%%=*}"); done <<<"$(camera_specs)"
+  fi
+  local arms="${ARMS:-$(station_arms)}"
+  [ -n "$arms" ] || arms=arm
+  local person=()
+  [ -n "${HUMAN_ROLE:-}" ] && person+=(--human-role "$HUMAN_ROLE")
+  case "${GUARD:-}" in 1) person+=(--guard) ;; 0) person+=(--no-guard) ;; esac
+  echo "agent: $agent  model: ${GEMINI_MODEL:-gemini-4-neon}  start: ${START:-current}  arms: $arms  person: ${HUMAN_ROLE:-none}  $(arm_line)"
+  [ "${SIM:-0}" != 0 ] || echo "In the viewer, leave Manual mode (disable the arm there) so rua_eval can take control."
   cd "$HERE/rua_eval"
   exec uv run python -m rua_eval run --backend real --agent "$agent" \
     --model "${GEMINI_MODEL:-gemini-4-neon}" --instruction "$task" \
-    --start-joints "${START:-current}" --arm arm --camera "$camera" --server "$STATION_URL" --seeds 0 \
+    --start-joints "${START:-current}" --arm "$arms" "${cameras[@]}" ${person[@]+"${person[@]}"} \
+    --server "$STATION_URL" --seeds 0 \
     --max-turns "${MAX_TURNS:-30}" --max-seconds "${MAX_SECONDS:-600}" "$@"
 }
 
@@ -170,6 +229,22 @@ cmd_sim() {
   echo "stand-in arm up on $SIM_URL; run loops against it with SIM=1"
 }
 
+cmd_sim2() {
+  if up "$SIM2_URL/state"; then echo "two-arm stand-in already up on $SIM2_URL"; return; fi
+  echo "starting two no-physics stand-in arms (left, right; no hardware), log: $STATE/sim2-station.log"
+  (cd "$(viewer_dir stock)" && nohup uvx --from "hebbian-rua==$RUA_VERSION" rua serve \
+     --profile "$HERE/profiles/so101-two-arms-stand-in.toml" --no-physics-stand-in \
+     --local-only-no-remote-cameras --no-recording --http-address 127.0.0.1:8893 \
+     --media-address 127.0.0.1:8883 >"$STATE/sim2-station.log" 2>&1 &)
+  wait_for "$SIM2_URL/state" 60 "two-arm stand-in station"
+  echo "two stand-in arms up on $SIM2_URL; run loops against them with SIM=2"
+}
+
+cmd_profile2() {
+  [ $# -eq 2 ] || { echo "usage: $0 profile2 <left USB serial> <right USB serial>" >&2; exit 2; }
+  uv run --no-project --python 3.12 python "$HERE/profiles/two_arms_profile.py" "$1" "$2" "$HERE/profiles/so101-two-arms.toml"
+}
+
 cmd_ui() {
   if up "http://127.0.0.1:8790/loops/api/status"; then echo "UI already up: http://127.0.0.1:8790/"; return; fi
   (cd "$HERE" && nohup uv run --no-project python -I "$HERE/loops_ui.py" >"$STATE/ui.log" 2>&1 &)
@@ -182,9 +257,10 @@ cmd_stop() {
     viewer) stop_port 8793; stop_port 8794; rm -f "$STATE/viewer"; echo "viewers stopped" ;;
     station) stop_port 8792; stop_port 8781; echo "station stopped" ;;
     sim) stop_port 8892; stop_port 8881; echo "stand-in station stopped" ;;
+    sim2) stop_port 8893; stop_port 8883; echo "two-arm stand-in stopped" ;;
     ui) stop_port 8790; echo "UI stopped" ;;
-    all) cmd_stop viewer; cmd_stop station; cmd_stop sim ;;
-    *) echo "usage: $0 stop viewer|station|all" >&2; exit 2 ;;
+    all) cmd_stop viewer; cmd_stop station; cmd_stop sim; cmd_stop sim2 ;;
+    *) echo "usage: $0 stop viewer|station|sim|sim2|ui|all" >&2; exit 2 ;;
   esac
 }
 
@@ -195,6 +271,8 @@ case "${1:-status}" in
   run) shift; cmd_run "$@" ;;
   stop) shift; cmd_stop "$@" ;;
   sim) cmd_sim ;;
+  sim2) cmd_sim2 ;;
+  profile2) shift; cmd_profile2 "$@" ;;
   ui) cmd_ui ;;
-  *) sed -n '2,18p' "$0"; exit 2 ;;
+  *) sed -n '2,32p' "$0"; exit 2 ;;
 esac

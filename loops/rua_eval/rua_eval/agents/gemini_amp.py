@@ -22,6 +22,16 @@ from rua_eval.agents.base import AgentResult, EpisodeContext
 from rua_eval.agents.code import PROMPT, CodeRobotTools, Kernel, sdk_reference
 from rua_eval.agents.gemini_harness import GeminiHarnessAgent
 from rua_eval.agents.react import FinishingRobotTools
+from rua_eval.shared_space import guard_from_environment
+
+
+def kernel_notes(robot: CodeRobotTools) -> str:
+    """Two-arm and person notes, phrased for robot.<tool>(...) calls in the kernel."""
+    inner = robot.inner
+    notes = inner.shared_space_notes() if hasattr(inner, "shared_space_notes") else ""
+    if not notes:
+        return ""
+    return "\n\n## Arms and people\n(These tools are `robot.<tool>(...)` in your kernel.)" + notes
 
 
 class GeminiAmpAgent(GeminiHarnessAgent):
@@ -33,6 +43,10 @@ class GeminiAmpAgent(GeminiHarnessAgent):
 
     def tools_for(self, context: EpisodeContext) -> FinishingRobotTools:
         robot = CodeRobotTools(context.station, context.lease, context.arm, context.cameras)
+        # Only the kernel's robot tools (robot.inner) take the arms, role and guard; the
+        # model-facing tools stay python + finish.
+        guard = guard_from_environment(context.cameras, self.model, context.guard)
+        robot.arms, robot.role, robot.guard = context.arms or (context.arm,), context.human_role, guard
         robot.log = context.log
         robot.deadline = time.monotonic() + context.budget.max_seconds
         robot.kernel = Kernel(self._directory, robot.robot_call)
@@ -46,7 +60,7 @@ class GeminiAmpAgent(GeminiHarnessAgent):
             .replace("{workspace}", "")
             .replace("{tools}", sdk_reference(robot.inner))
             .replace("{context}", json.dumps(await robot.inner.context()))
-        )
+        ) + kernel_notes(robot)
 
     async def opening(
         self, context: EpisodeContext, robot: FinishingRobotTools, client: object, result: AgentResult

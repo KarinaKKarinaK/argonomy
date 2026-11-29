@@ -20,7 +20,29 @@ and the Argonomy viewer on one real SO-101 arm, through a Hebbian RUA 0.1.11 sta
 | `loops/.loops/` | Logs of the background processes |
 | `HABIT-policy-training/` (repo root) | Git submodule pinned to HABIT-dataset/HABIT-policy-training: π0.5 (`PI05/`, OpenPI) and GR00T N1.6 (`Gr00t-N1.6/`) fine-tuning on the HABIT dataset. Upstream code, unmodified; see its README. Training needs a CUDA GPU, not the Mac. To change it, fork upstream and repoint the submodule |
 
-Ports: station 8792 (media 8781), stand-in arm 8892 (media 8881), stock viewer 8793, Argonomy viewer 8794, studio 8790.
+Ports: station 8792 (media 8781), stand-in arm 8892 (media 8881), two-arm stand-in 8893 (media 8883),
+stock viewer 8793, Argonomy viewer 8794, studio 8790.
+
+## Two arms and a person (HABIT-style, Route A)
+Modelled on https://habit-dataset.github.io/: two arms, a person present in every episode, in one of three roles.
+Code: `loops/rua_eval/rua_eval/shared_space.py` (tests: `tests/test_shared_space.py`); docs: rua_eval README, "Two arms and a person".
+- `./loops.sh sim2`, then `SIM=2 ./loops.sh run harness "..."`: two stand-in arms `left`/`right`, no hardware.
+- `HUMAN_ROLE=collaborator|coworker|supervisor` on `./loops.sh run` (or the studio's "Person in the workspace"):
+  role rules plus a `wait_for_human` tool; coworker also turns on the guard (`GUARD=0/1` overrides).
+- The guard checks a camera with Gemini during every move (`GUARD_CAMERA`, default `front`; `GUARD_MODEL`, default
+  gemini-4-hydrogen) and stops every arm when a person reaches in. A check takes 3-5 s (measured), so checks overlap; it is
+  NOT a safety device. Keep moves slow near people.
+- `ARMS` defaults to every arm the station serves, so the same commands work for one arm or two.
+- Two real arms: register both with RUA's SO-101 setup, then `./loops.sh profile2 <left serial> <right serial>` writes
+  `loops/profiles/so101-two-arms.toml` (gitignored: it holds this machine's ports). Measure the bases and set
+  `[base_poses]` before powered motion, then
+  `PROFILE=profiles/so101-two-arms.toml CAMERAS="left_wrist=USB HD Camera;right_wrist=USB HD Camera#2;front=<name>" ./loops.sh station`.
+  `CAMERAS` entries are `name=<camera name>`, `<name>#2` for the second camera of that name, or a device number.
+- RUA 0.1.11 limits: a two-arm profile shares ONE set of joint offsets and gripper endpoints (the generator uses the
+  left arm's and prints how far the right's differ); RUA's own `preview_pose` previews only the selected arm
+  (shared_space routes it by an `arm` argument).
+- Not done yet: the studio's arm pane and enable/disable buttons, and the viewers' agents, still assume one arm named `arm`.
+  The hardware profile was checked with `rua config` against a copy of the registry, not on two physical arms.
 
 ## Things to know
 - Hardware: the arm is named `arm` on the station; wrist camera only. macOS renumbers cameras, so

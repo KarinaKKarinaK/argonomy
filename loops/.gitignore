@@ -5,3 +5,4 @@ rua/
 rua_eval/.venv/
 rua_eval/run/
 rua_eval/.pytest_cache/
+profiles/so101-two-arms.toml

@@ -63,6 +63,31 @@ Each run writes `run/<time>-<agent>/`:
 `summarize` reports success rate, **false+** (the agent claimed success but the
 physics says no), mean error, seconds and turns per agent, model and task.
 
+## Two arms and a person (HABIT-style)
+
+[HABIT](https://habit-dataset.github.io/) records two arms working with a person present in
+every episode, in three roles. `rua_eval/shared_space.py` gives the Gemini agents (`react`,
+`gemini_harness`, `gemini_amp`, `embo*`) that setting without training:
+
+```sh
+uv run python -m rua_eval run --backend real --agent gemini_harness --model <id> \
+  --arm left,right --human-role supervisor --instruction "put the cup where I point" ...
+```
+
+| Option | Effect |
+| --- | --- |
+| `--arm left,right` | `action_sequence` steps take an `arms` map: the arms in one step move together, planned and clearance-checked by the station. `preview_pose` takes `arm` (RUA's previews only the selected arm; this routes it). A reset mirrors the start pose for `right`, so the arms swing apart. |
+| `--human-role collaborator` | Take turns: act only after seeing the person finish their step; handover rules. |
+| `--human-role coworker` | Never move toward the person; retract and wait. Turns the guard on. |
+| `--human-role supervisor` | Wait for the person's gesture, say what it indicates, act on exactly that. |
+| any role | Adds `wait_for_human(until="change"\|"clear", max_seconds)`: watches the cameras and returns when the scene changes and settles, or (with the guard) when nobody is near. |
+| `--guard` / `--no-guard` | During every move, checks a camera (`GUARD_CAMERA`, default `front`, else the first) with `GUARD_MODEL` (default `gemini-4-hydrogen`); when a person reaches in, every arm is stopped and the result starts `YIELDED`. A check that fails says so in the result. |
+
+Measured: a guard check takes 3-5 s on the hackathon models, so checks overlap (a verdict about
+every 0.8 s, each a few seconds old). A stop halts both arms within 0.2 s on the stand-in. It
+is not a safety device; keep moves slow near people. `results.jsonl` records `arms`,
+`human_role` and `yields` (moves the guard stopped).
+
 ## Tasks
 
 | Task | Difficulty | Success, from simulator state |

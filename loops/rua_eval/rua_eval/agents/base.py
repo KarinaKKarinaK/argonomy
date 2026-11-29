@@ -32,6 +32,11 @@ class EpisodeContext:
     # must work from RUA's observations, as on hardware.
     sim: SimControl
     setup: Setup
+    # Two arms and a person (rua_eval/shared_space.py). arms: every arm the agent controls,
+    # `arm` first; () means just `arm`. human_role: collaborator, coworker or supervisor.
+    arms: tuple[str, ...] = ()
+    human_role: str | None = None
+    guard: bool = False  # stop every arm while a person is near the robot, during moves
 
 
 @dataclass
@@ -43,6 +48,7 @@ class AgentResult:
     input_tokens: int = 0
     output_tokens: int = 0
     recoveries: int = 0  # uses of the recover tool, for agents that have it
+    yields: int = 0  # moves the human guard stopped because a person came near
 
 
 class Agent(Protocol):
