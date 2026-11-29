@@ -1,0 +1,21 @@
+[project]
+name = "rua-eval"
+version = "0.1.0"
+description = "RUA agent architectures for the SO-101: simulation or a real arm"
+requires-python = ">=3.12"
+dependencies = [
+    "hebbian-rua[gemini]==0.1.11",
+    "mcp>=2.3.0",
+    "numpy>=2.5.5",
+    "pillow>=13.0.0",
+]
+
+[dependency-groups]
+dev = ["pytest>=9.2.0"]
+
+[tool.uv]
+package = false
+
+[tool.pytest.ini_options]
+addopts = "-q"
+pythonpath = ["."]

@@ -1,0 +1,529 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>SO-101 Studio</title>
+<style>
+:root{
+  --bg:#f4f5f7;--pane:#ffffff;--raise:#f8f9fb;--line:#dfe2e7;--text:#0d0f12;--soft:#3d434c;--mut:#5c636e;
+  --acc:#2557d6;--acc-soft:#e8eefc;--ok:#13804a;--ok-soft:#e3f4ea;--warn:#a85d00;--warn-soft:#fdf0dc;
+  --bad:#c52a1e;--bad-soft:#fde7e5;--cam:#0b0c0e;--mono:ui-monospace,SFMono-Regular,Menlo,monospace;
+  color-scheme:light;
+}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Inter,sans-serif;-webkit-font-smoothing:antialiased}
+button,input,select,textarea{font:inherit;color:inherit}
+.app{display:grid;grid-template-columns:340px 1fr;height:100vh;gap:12px;padding:12px}
+.pane{background:var(--pane);border:1px solid var(--line);border-radius:14px;min-height:0}
+/* left: configuration */
+.config{display:flex;flex-direction:column;overflow:auto}
+.brand{display:flex;align-items:center;justify-content:space-between;padding:16px 18px 10px}
+.brand h1{font-size:17px;margin:0;letter-spacing:-.01em}
+.brand a{font-size:13px;color:var(--acc);text-decoration:none}
+.section{padding:12px 18px;border-top:1px solid var(--line)}
+.section h2{font-size:12px;font-weight:650;letter-spacing:.06em;text-transform:uppercase;color:var(--mut);margin:0 0 10px}
+.loops{display:grid;gap:6px}
+.loop{display:grid;grid-template-columns:1fr auto;gap:2px 8px;text-align:left;padding:9px 11px;border-radius:10px;border:1px solid var(--line);background:var(--raise);cursor:pointer}
+.loop:hover{border-color:var(--acc)}
+.loop b{font-weight:650}
+.loop span{grid-column:1/-1;font-size:13px;color:var(--mut)}
+.loop.on{border-color:var(--acc);background:var(--acc-soft);box-shadow:inset 0 0 0 1px var(--acc)}
+.loop .tag{font-size:11px;font-weight:600;padding:1px 7px;border-radius:99px;background:var(--line);color:var(--soft);align-self:center}
+.field{display:grid;gap:4px;margin:0 0 10px}
+.field label{font-size:13px;color:var(--soft);font-weight:550}
+.field .hint{font-size:12.5px;color:var(--mut)}
+select,input[type=number],input[type=text],textarea{width:100%;padding:8px 10px;border-radius:9px;border:1px solid var(--line);background:var(--raise)}
+select:focus,input:focus,textarea:focus{outline:2px solid var(--acc);outline-offset:-1px;border-color:transparent}
+.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.seg{display:grid;grid-template-columns:1fr 1fr;border:1px solid var(--line);border-radius:9px;overflow:hidden}
+.seg button{border:0;background:var(--raise);padding:8px;cursor:pointer;font-weight:550}
+.seg button.on{background:var(--acc);color:#fff}
+.seg button:disabled{opacity:.45;cursor:not-allowed}
+.btn{padding:8px 13px;border-radius:9px;border:1px solid var(--line);background:var(--raise);cursor:pointer;font-weight:550}
+.btn:hover:not(:disabled){border-color:var(--acc)}
+.btn:disabled{opacity:.45;cursor:not-allowed}
+.btn.primary{background:var(--acc);border-color:var(--acc);color:#fff}
+.btn.danger{background:var(--bad);border-color:var(--bad);color:#fff}
+.btn.ghost{background:transparent}
+.btn.sm{padding:5px 10px;font-size:13px}
+.status{display:grid;grid-template-columns:auto 1fr;gap:6px 10px;font-size:14px;margin-bottom:10px}
+.status dt{color:var(--mut)}.status dd{margin:0;color:var(--text)}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:7px;vertical-align:1px;background:var(--mut)}
+.dot.ok{background:var(--ok)}.dot.warn{background:var(--warn)}.dot.bad{background:var(--bad)}
+.lesson{display:grid;grid-template-columns:auto 1fr;gap:8px;padding:7px 8px;border-radius:9px;background:var(--raise);margin-bottom:6px;font-size:14px}
+.lesson.off{opacity:.55}.lesson small{display:block;color:var(--mut);font-size:12.5px}
+.switch{appearance:none;width:32px;height:18px;border-radius:99px;background:var(--line);position:relative;cursor:pointer;margin:2px 0 0;flex:none}
+.switch::after{content:"";position:absolute;top:2px;left:2px;width:14px;height:14px;border-radius:50%;background:#fff;transition:left .15s}
+.switch:checked{background:var(--acc)}.switch:checked::after{left:16px}
+.note{font-size:13px;color:var(--mut);margin:6px 0 0}
+.msg{font-size:13px;color:var(--mut);min-height:18px;margin-top:6px;word-break:break-word}
+/* right */
+.main{display:grid;grid-template-rows:minmax(260px,46%) 1fr;gap:12px;min-height:0}
+.viewer{display:grid;grid-template-columns:1fr 260px;overflow:hidden}
+.cam{position:relative;background:var(--cam);border-radius:14px 0 0 14px;display:grid;place-items:center;min-height:0}
+.cam img{width:100%;height:100%;object-fit:contain}
+.cam .empty{color:#c9ced6;font-size:14px;text-align:center;padding:20px}
+.cam .chips{position:absolute;left:12px;top:12px;display:flex;gap:6px;flex-wrap:wrap}
+.chip{font-size:12.5px;font-weight:600;padding:4px 9px;border-radius:99px;background:rgba(0,0,0,.62);color:#fff;backdrop-filter:blur(6px)}
+.chip.live::before{content:"";display:inline-block;width:7px;height:7px;border-radius:50%;background:#4cc985;margin-right:6px}
+.tele{padding:14px 16px;overflow:auto;border-left:1px solid var(--line)}
+.tele h2{font-size:12px;font-weight:650;letter-spacing:.06em;text-transform:uppercase;color:var(--mut);margin:0 0 10px}
+.kv{display:grid;grid-template-columns:1fr auto;gap:5px 10px;font-size:14px;margin-bottom:14px}
+.kv dt{color:var(--soft)}.kv dd{margin:0;font-family:var(--mono);font-size:13px;color:var(--text);text-align:right}
+.bar{height:6px;border-radius:99px;background:var(--line);overflow:hidden;margin-top:4px}.bar i{display:block;height:100%;background:var(--acc)}
+.prompt{display:grid;grid-template-rows:auto 1fr auto;min-height:0}
+.prompt header{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 16px;border-bottom:1px solid var(--line)}
+.prompt header h2{font-size:15px;margin:0}
+.badge{font-size:12px;font-weight:650;padding:3px 9px;border-radius:99px;background:var(--line);color:var(--soft)}
+.badge.run{background:var(--ok-soft);color:var(--ok)}.badge.wait{background:var(--warn-soft);color:var(--warn)}.badge.bad{background:var(--bad-soft);color:var(--bad)}
+.log{overflow:auto;padding:14px 16px;display:flex;flex-direction:column;gap:8px}
+.entry{max-width:900px}
+.entry.you{align-self:flex-end;background:var(--acc);color:#fff;padding:8px 12px;border-radius:12px 12px 3px 12px;max-width:75%}
+.entry.agent{background:var(--raise);border:1px solid var(--line);padding:10px 12px;border-radius:12px 12px 12px 3px}
+.entry.line{font-family:var(--mono);font-size:13px;color:var(--soft);white-space:pre-wrap;word-break:break-word;padding:0 2px}
+.entry.sys{font-size:13px;color:var(--mut);text-align:center;align-self:center}
+.entry.result{border-left:3px solid var(--ok);background:var(--ok-soft);padding:9px 12px;border-radius:6px}
+.entry.result.fail{border-color:var(--bad);background:var(--bad-soft)}
+.tool{display:grid;gap:4px;padding:7px 10px;border-radius:9px;border:1px solid var(--line);background:var(--pane);font-size:14px}
+.tool .head{display:flex;gap:8px;align-items:baseline;flex-wrap:wrap}
+.tool .name{font-family:var(--mono);font-size:12.5px;font-weight:650;color:var(--acc);background:var(--acc-soft);padding:1px 7px;border-radius:6px}
+.tool .what{color:var(--text)}
+.tool .res{margin-left:auto;font-size:12.5px;font-weight:600;color:var(--ok)}.tool .res.bad{color:var(--bad)}
+.tool ul{margin:2px 0 0;padding:0;list-style:none;display:grid;gap:2px}.tool li{color:var(--soft)}.tool li.active{color:var(--text);font-weight:600}
+.tool details summary{cursor:pointer;font-size:12.5px;color:var(--mut)}
+.tool pre{margin:6px 0 0;max-height:220px;overflow:auto;font:12px/1.45 var(--mono);color:var(--soft);white-space:pre-wrap;word-break:break-word}
+.ask{margin:0 16px 10px;padding:10px 12px;border-radius:10px;background:var(--warn-soft);border:1px solid var(--warn);display:flex;gap:10px;align-items:center;flex-wrap:wrap;font-weight:550}
+.composer{border-top:1px solid var(--line);padding:12px 16px;display:grid;gap:8px}
+.composer textarea{min-height:58px;max-height:180px;resize:vertical;background:var(--raise)}
+.composer .row{justify-content:space-between}
+.check{display:flex;gap:7px;align-items:center;font-size:13.5px;color:var(--soft)}
+.banner{margin:10px 16px 0;padding:8px 12px;border-radius:9px;background:var(--warn-soft);color:var(--warn);font-size:13.5px;font-weight:550}
+@media (max-width:1000px){.app{grid-template-columns:1fr;height:auto}.main{grid-template-rows:auto auto}.viewer{grid-template-columns:1fr}.cam{border-radius:14px 14px 0 0;aspect-ratio:16/9}.prompt{min-height:520px}}
+</style>
+</head>
+<body>
+<div class="app">
+  <!-- left: configuration -->
+  <aside class="pane config" aria-label="Configuration">
+    <div class="brand"><h1>SO-101 Studio</h1><a href="/viewer/" target="_blank" title="RUA's own viewer: 3D view, manual control">RUA viewer ↗</a></div>
+
+    <div class="section"><h2>Agent loop</h2><div class="loops" id="loops"></div><div class="note" id="loopNote"></div></div>
+
+    <div class="section" id="targetSec"><h2>Robot</h2>
+      <div class="seg" id="target"><button data-v="real">Real arm</button><button data-v="sim">Stand-in (no hardware)</button></div>
+      <div class="note" id="targetNote"></div>
+    </div>
+
+    <div class="section"><h2>Model</h2>
+      <div class="field" id="providerField"><label for="provider">Provider</label><select id="provider"></select></div>
+      <div class="field"><label for="model">Model</label><select id="model"></select></div>
+      <div class="field" id="effortField"><label for="effort">Reasoning effort</label>
+        <select id="effort"><option value="">Default</option><option>low</option><option>medium</option><option>high</option><option>xhigh</option></select></div>
+      <div class="two" id="budgetFields">
+        <div class="field"><label for="turns">Max model calls</label><input id="turns" type="number" min="1" max="200" value="30"></div>
+        <div class="field"><label for="secs">Max seconds</label><input id="secs" type="number" min="30" max="3600" value="600"></div>
+      </div>
+    </div>
+
+    <div class="section" id="lessonSec"><h2>Lessons <span id="lessonCount"></span></h2>
+      <label class="check" style="margin-bottom:8px"><input type="checkbox" class="switch" id="useLessons" checked> Use lessons in the next run</label>
+      <div id="lessons"></div>
+      <form class="row" id="adviceForm" style="flex-wrap:nowrap"><input type="text" id="advice" maxlength="500" placeholder="Advice for next time"><button class="btn sm" type="submit">Keep</button></form>
+    </div>
+
+    <div class="section"><h2>Station</h2>
+      <dl class="status" id="status"><dt>Loading</dt><dd>…</dd></dl>
+      <div class="row">
+        <button class="btn sm" data-act="station">Start station</button>
+        <button class="btn sm" data-act="sim">Start stand-in</button>
+        <button class="btn sm" data-act="viewer">Start viewers</button>
+      </div>
+      <div class="msg" id="actMsg"></div>
+    </div>
+
+    <div class="section"><h2>Arm</h2>
+      <div class="row">
+        <button class="btn sm" data-arm="enable">Enable</button>
+        <button class="btn sm" data-arm="disable" title="Torque off where it is: hold the arm first">Disable…</button>
+        <button class="btn sm" data-arm="clear_fault" id="clearFault" hidden>Clear fault</button>
+        <button class="btn sm danger" data-arm="stop">Stop arm</button>
+      </div>
+      <div class="msg" id="armMsg"></div>
+    </div>
+  </aside>
+
+  <div class="main">
+    <!-- right top: viewer -->
+    <section class="pane viewer" aria-label="Viewer">
+      <div class="cam"><img id="cam" alt="Wrist camera" hidden><div class="empty" id="camEmpty">Waiting for the wrist camera…</div><div class="chips" id="chips"></div></div>
+      <div class="tele"><h2>Arm state</h2><dl class="kv" id="tele"></dl><h2>Joints (°)</h2><dl class="kv" id="joints"></dl></div>
+    </section>
+
+    <!-- right bottom: prompting -->
+    <section class="pane prompt" aria-label="Prompt">
+      <header><h2 id="promptTitle">Prompt</h2><span class="badge" id="runBadge">Idle</span></header>
+      <div style="min-height:0;display:flex;flex-direction:column">
+        <div class="banner" id="banner" hidden></div>
+        <div class="log" id="log" aria-live="polite"></div>
+      </div>
+      <div>
+        <div class="ask" id="ask" hidden></div>
+        <form class="composer" id="composer">
+          <textarea id="text" placeholder="Describe what the robot should do"></textarea>
+          <div class="row">
+            <label class="check" id="followWrap" hidden><input type="checkbox" class="switch" id="follow" checked> Follow up on the last run</label>
+            <span class="msg" id="runMsg" style="margin:0"></span>
+            <div class="row"><button class="btn danger" type="button" id="stopRun" hidden>Stop run</button><button class="btn primary" type="submit" id="send">Start run</button></div>
+          </div>
+        </form>
+      </div>
+    </section>
+  </div>
+</div>
+
+<script>
+const GEMINI_MODELS = {{MODELS}};
+const LOOPS = {
+  argonomy: {label: "Argonomy", kind: "viewer", tag: "viewer", steer: true, follow: true, lessons: true,
+    blurb: "RUA's loop with memory, steering and follow-ups"},
+  stock: {label: "Stock RUA", kind: "viewer", tag: "viewer", blurb: "RUA's example agent loop"},
+  amp: {label: "AMP", kind: "eval", tag: "rua_eval", blurb: "Gemini writes Python against the robot (AMP1)"},
+  harness: {label: "Harness", kind: "eval", tag: "rua_eval", blurb: "Tool calls with Embo-Harness's rules"},
+  embo: {label: "Embo", kind: "eval", tag: "rua_eval", blurb: "Plans subgoals first, with SO-101 notes"},
+  react: {label: "React", kind: "eval", tag: "rua_eval", blurb: "Plain observe → act baseline"},
+};
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
+const saved = JSON.parse(localStorage.getItem("studio") || "{}");
+const ui = {loop: LOOPS[saved.loop] ? saved.loop : "argonomy", target: saved.target || "real", status: null,
+  providers: {}, run: null, source: null, lastRunId: {}, log: [], evalShown: ""};
+const save = () => localStorage.setItem("studio", JSON.stringify({loop: ui.loop, target: ui.target, model: $("model").value,
+  provider: $("provider").value, effort: $("effort").value, turns: $("turns").value, secs: $("secs").value}));
+const loop = () => LOOPS[ui.loop];
+const sim = () => loop().kind === "eval" && ui.target === "sim";
+
+async function post(path, body = {}) {
+  const r = await fetch(path, {method: "POST", headers: {"Content-Type": "application/json", "X-Loops": "1"}, body: JSON.stringify(body)});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || j.detail || `HTTP ${r.status}`);
+  return j;
+}
+async function viewerApi(path, body) {
+  const r = await fetch(`/v/${ui.loop}${path}`, body === undefined ? {} : {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body)});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.detail || j.error || `HTTP ${r.status}`);
+  return j;
+}
+
+/* ---------- left: loop picker and settings ---------- */
+function renderLoops() {
+  $("loops").innerHTML = Object.entries(LOOPS).map(([k, v]) =>
+    `<button type="button" class="loop${k === ui.loop ? " on" : ""}" data-loop="${k}" aria-pressed="${k === ui.loop}"><b>${v.label}</b><em class="tag">${v.tag}</em><span>${esc(v.blurb)}</span></button>`).join("");
+  document.querySelectorAll("[data-loop]").forEach((b) => b.onclick = () => selectLoop(b.dataset.loop));
+}
+async function selectLoop(name) {
+  if (ui.source) { ui.source.close(); ui.source = null; }
+  ui.loop = name; ui.run = null; ui.log = []; ui.evalShown = "";
+  renderLoops(); applyLoop(); save();
+  if (loop().kind === "viewer") { await loadProviders(); await attachCurrentRun(); if (loop().lessons) loadLessons(); }
+  renderLog(); refresh();
+}
+function applyLoop() {
+  const l = loop(), viewer = l.kind === "viewer";
+  document.querySelectorAll("#target button").forEach((b) => {
+    b.classList.toggle("on", b.dataset.v === (viewer ? "real" : ui.target));
+    b.disabled = viewer && b.dataset.v === "sim";
+  });
+  $("targetNote").textContent = viewer ? "Viewer loops drive the real arm. Enable it in Arm below before a run."
+    : ui.target === "sim" ? "RUA's no-physics stand-in: motion without hardware, no camera." : "rua_eval enables the arm itself; you confirm the set-up and judge the result here.";
+  $("providerField").hidden = !viewer; $("effortField").hidden = !viewer; $("budgetFields").hidden = viewer;
+  $("lessonSec").hidden = !l.lessons;
+  $("loopNote").textContent = viewer ? `Runs through the ${l.label} viewer server.` : "Runs through rua_eval on the Gemini API; set-up and verdict prompts appear below.";
+  $("promptTitle").textContent = `Prompt · ${l.label}`;
+  if (!viewer) fillModels(GEMINI_MODELS.map((m) => ({id: m, label: m})));
+}
+function fillModels(models) {
+  const keep = saved.model;
+  $("model").innerHTML = models.map((m) => `<option value="${esc(m.id)}">${esc(m.label)}</option>`).join("");
+  if (models.some((m) => m.id === keep)) $("model").value = keep;
+}
+async function loadProviders() {
+  try {
+    const list = await viewerApi("/api/model-providers");
+    ui.providers = Object.fromEntries(list.map((p) => [p.provider, p]));
+    const usable = list.filter((p) => p.available);
+    $("provider").innerHTML = (usable.length ? usable : list).map((p) => `<option value="${p.provider}">${esc(p.label)}${p.available ? "" : " (no key)"}</option>`).join("");
+    if (ui.providers[saved.provider]) $("provider").value = saved.provider;
+    else if (ui.providers.gemini) $("provider").value = "gemini";
+    fillModels(ui.providers[$("provider").value]?.models || []);
+  } catch (e) { $("provider").innerHTML = ""; fillModels([]); say(`The ${loop().label} viewer is not reachable: start it under Station.`, "sys"); }
+}
+$("provider").onchange = () => { fillModels(ui.providers[$("provider").value]?.models || []); save(); };
+["model", "effort", "turns", "secs"].forEach((id) => $(id).onchange = save);
+document.querySelectorAll("#target button").forEach((b) => b.onclick = () => { ui.target = b.dataset.v; applyLoop(); save(); refresh(); });
+
+/* lessons (Argonomy) */
+async function loadLessons() {
+  try { renderLessons(await viewerApi("/api/lessons")); } catch { /* the viewer may be starting */ }
+}
+function renderLessons(list) {
+  $("lessonCount").textContent = list.length ? `· ${list.filter((l) => l.on).length}/${list.length} on` : "";
+  $("lessons").innerHTML = list.length ? list.map((l) => `<div class="lesson${l.on ? "" : " off"}"><input type="checkbox" class="switch" data-lesson="${esc(l.id)}" ${l.on ? "checked" : ""} aria-label="Use lesson">
+    <div>${esc(l.text)}<small>${esc(l.by)} · ${l.uses ? `used in ${l.uses} run${l.uses === 1 ? "" : "s"}, ${l.completed} completed` : "not used yet"}</small></div></div>`).join("")
+    : `<p class="note" style="margin:0 0 8px">None yet. The agent writes them when it finishes a task.</p>`;
+  document.querySelectorAll("[data-lesson]").forEach((c) => c.onchange = async () => renderLessons(await viewerApi(`/api/lessons/${c.dataset.lesson}`, {on: c.checked})));
+}
+$("adviceForm").onsubmit = async (e) => { e.preventDefault(); const text = $("advice").value.trim(); if (!text) return; $("advice").value = ""; renderLessons(await viewerApi("/api/lessons", {text})); };
+
+/* station and arm */
+document.querySelectorAll("[data-act]").forEach((b) => b.onclick = async () => {
+  $("actMsg").textContent = "Working…";
+  try { const j = await post(`/loops/api/action/${b.dataset.act}`, b.dataset.act === "viewer" ? {which: "all"} : {}); $("actMsg").textContent = (j.output || "done").split("\n").slice(-2).join(" "); }
+  catch (e) { $("actMsg").textContent = `Error: ${e.message}`; }
+  refresh();
+});
+document.querySelectorAll("[data-arm]").forEach((b) => b.onclick = async () => {
+  const action = b.dataset.arm;
+  if (action === "disable" && !confirm("Torque goes off where the arm is. Hold the arm first. Continue?")) return;
+  $("armMsg").textContent = `${action}…`;
+  try { const j = await post("/loops/api/arm", {action, sim: sim()}); $("armMsg").textContent = `${action}: ${j.output}`; }
+  catch (e) { $("armMsg").textContent = `Error: ${e.message}`; }
+  refreshState();
+});
+
+/* ---------- right top: camera and arm state ---------- */
+let camUrl = null;
+async function cam() {
+  if (sim()) { $("cam").hidden = true; $("camEmpty").hidden = false; $("camEmpty").textContent = "The stand-in arm has no camera."; setTimeout(cam, 1500); return; }
+  try {
+    const r = await fetch("/loops/api/camera", {cache: "no-store"}); if (!r.ok) throw 0;
+    const url = URL.createObjectURL(await r.blob()), img = $("cam");
+    img.onload = () => { if (camUrl && camUrl !== url) URL.revokeObjectURL(camUrl); camUrl = url; img.hidden = false; $("camEmpty").hidden = true; };
+    img.src = url; setTimeout(cam, 600);
+  } catch { $("cam").hidden = true; $("camEmpty").hidden = false; $("camEmpty").textContent = "No camera frames: start the station or check the USB cable."; setTimeout(cam, 2000); }
+}
+async function refreshState() {
+  let s; try { s = await (await fetch(`/loops/api/state?target=${sim() ? "sim" : "real"}`)).json(); } catch { return; }
+  const a = s.arm;
+  const modeClass = !a ? "bad" : a.mode === "holding" ? "warn" : a.mode === "disabled" ? "ok" : a.fault ? "bad" : "warn";
+  $("chips").innerHTML = `<span class="chip live">${sim() ? "Stand-in arm" : "Wrist camera"}</span>` + (a ? `<span class="chip">${esc(a.mode)}</span>` : `<span class="chip">no arm</span>`);
+  if (!a) { $("tele").innerHTML = `<dt>Arm</dt><dd>not reachable</dd>`; $("joints").innerHTML = ""; return; }
+  const t = a.tool_mm || [];
+  const g = a.gripper == null ? null : Math.round(Math.max(0, Math.min(1, a.gripper)) * 100);
+  $("tele").innerHTML = `<dt>Mode</dt><dd><span class="dot ${modeClass}"></span>${esc(a.mode)}</dd>
+    <dt>Tool x</dt><dd>${t[0] ?? "–"} mm</dd><dt>Tool y</dt><dd>${t[1] ?? "–"} mm</dd><dt>Tool z</dt><dd>${t[2] ?? "–"} mm</dd>
+    <dt>Gripper</dt><dd>${g == null ? "–" : g + "%"}</dd>${g == null ? "" : `<dt style="grid-column:1/-1"><div class="bar"><i style="width:${g}%"></i></div></dt>`}`;
+  const names = a.joint_names.length ? a.joint_names : a.joints.map((_, i) => `joint ${i + 1}`);
+  $("joints").innerHTML = a.joints.map((j, i) => `<dt>${esc(names[i]).replace(/_/g, " ")}</dt><dd>${j.toFixed(1)}</dd>`).join("");
+  $("clearFault").hidden = !a.fault && a.mode !== "faulted";
+}
+
+/* ---------- right bottom: the conversation ---------- */
+function say(text, kind = "line") { ui.log.push({text, kind}); renderLog(); }
+const mm = (p) => p ? p.map((v) => Math.round(v)).join(", ") + " mm" : "";
+function describeStep(step) {
+  if (step.gripper_opening != null) return `gripper → ${Math.round(step.gripper_opening * 100)}%`;
+  if (step.goal?.position_mm) return `move to ${mm(step.goal.position_mm)}`;
+  if (step.joints_degrees) return `joints → ${step.joints_degrees.map((j) => Math.round(j)).join(", ")}°`;
+  return Object.keys(step).join(", ");
+}
+function summarize(name, args) {
+  if (name === "update_plan" && Array.isArray(args.steps)) {
+    const mark = {done: "✓", active: "▶", pending: "○"};
+    return {what: args.note || "plan", list: args.steps.map((st) => ({cls: st.status, text: `${mark[st.status] || "•"} ${st.text}`}))};
+  }
+  if (name === "action_sequence" && Array.isArray(args.steps)) return {what: args.steps.map(describeStep).join(" · ")};
+  if (name === "preview_pose" && Array.isArray(args.poses)) return {what: `check ${args.poses.length} pose${args.poses.length === 1 ? "" : "s"}: ` + args.poses.map((x) => mm(x.pose?.position_mm)).join(" · ")};
+  if (name === "finish") return {what: args.reason || args.report || "finish"};
+  if (name === "observe") return {what: "look at the cameras and arm state"};
+  const text = JSON.stringify(args); return {what: text.length > 140 ? text.slice(0, 140) + "…" : text};
+}
+function formatLine(line) {
+  if (/^Operator: /.test(line)) return `<div class="entry you">${esc(line.slice(10))}</div>`;
+  if (/^\d+ model calls?,/.test(line)) return `<div class="entry sys">${esc(line)}</div>`;
+  const m = /^([a-z_]+) ([\[{][\s\S]*)$/.exec(line);
+  if (!m) return `<div class="entry line">${esc(line)}</div>`;
+  const rest = m[2], cut = rest.lastIndexOf(" -> ");
+  const rawArgs = cut > 0 ? rest.slice(0, cut) : rest, rawResult = cut > 0 ? rest.slice(cut + 4) : "";
+  let args = {}; try { args = JSON.parse(rawArgs); } catch { args = {raw: rawArgs}; }
+  const sum = summarize(m[1], args);
+  let res = "";
+  if (rawResult) {
+    let state = rawResult; try { const r = JSON.parse(rawResult); state = r?.phase?.state || r?.outcome || (r?.ok === false ? "failed" : "ok"); } catch { state = rawResult.slice(0, 30); }
+    res = `<span class="res${/fail|error|limit|stopped_short/i.test(state) ? " bad" : ""}">${esc(state)}</span>`;
+  }
+  const list = sum.list ? `<ul>${sum.list.map((i) => `<li class="${esc(i.cls)}">${esc(i.text)}</li>`).join("")}</ul>` : "";
+  return `<div class="entry tool"><div class="head"><span class="name">${esc(m[1])}</span><span class="what">${esc(sum.what)}</span>${res}</div>${list}
+    <details><summary>details</summary><pre>${esc(rawArgs)}${rawResult ? "\n\n→ " + esc(rawResult) : ""}</pre></details></div>`;
+}
+function evalEntries(text) {
+  // rua_eval's terminal output, as readable entries: prompts, the verdict and the agent's report
+  const out = [];
+  for (const raw of text.split("\n")) {
+    const line = raw.trim();
+    if (!line || /^-{8,}$/.test(line) || /^agent\s+model\s+task/.test(line) || /^Results: /.test(line) || /^\[run ended/.test(line)) continue;
+    if (/^(gemini_|embo|react|noop)\S*\s+\S+\s+custom\s/.test(line)) continue;  // summary table row
+    if (/^(SIM=1|agent: |In the viewer)/.test(line)) { out.push({kind: "sys", text: line}); continue; }
+    if (/^Task for the agent: /.test(line)) continue;  // shown as your message already
+    if (/^Set up the table/.test(line) || /^Was the task done/.test(line) || /^Note \(optional\)/.test(line)) { out.push({kind: "sys", text: line}); continue; }
+    const verdict = /^(PASS|fail) custom seed \d+\s+([\d.]+)s claimed=(\w+) (.*)$/.exec(line);
+    if (verdict) { out.push({kind: "verdict", pass: verdict[1] === "PASS", seconds: verdict[2], claimed: verdict[3], detail: verdict[4]}); continue; }
+    out.push({kind: "line", text: line});
+  }
+  return out;
+}
+function renderEval(entries) {
+  const latest = ui.status?.results?.[0];
+  return entries.map((e) => {
+    if (e.kind === "verdict") {
+      const report = latest?.report ? `<div style="margin-top:6px">${esc(latest.report)}</div>` : "";
+      return `<div class="entry result${e.pass ? "" : " fail"}"><b>${e.pass ? "Done" : "Not done"}</b> · ${esc(e.seconds)} s · agent claimed ${esc(e.claimed)}${latest ? ` · ${esc(latest.turns)} model calls` : ""}<br><span style="color:var(--soft)">${esc(e.detail)}</span>${report}</div>`;
+    }
+    return e.kind === "line" ? `<div class="entry line">${esc(e.text)}</div>` : `<div class="entry ${e.kind}">${esc(e.text)}</div>`;
+  }).join("") + (ui.evalShown ? `<details class="entry sys" style="text-align:left;align-self:stretch"><summary>Terminal output</summary><pre style="white-space:pre-wrap;font:12px var(--mono)">${esc(ui.evalShown)}</pre></details>` : "");
+}
+function renderLog() {
+  const box = $("log"), stick = box.scrollTop + box.clientHeight >= box.scrollHeight - 30;
+  const response = ui.run?.phase?.response;
+  const items = ui.log.filter((e) => !(e.kind === "line" && response && e.text === response));
+  const own = items.map((e) => e.kind === "line" ? formatLine(e.text) : `<div class="entry ${e.kind}">${esc(e.text)}</div>`).join("");
+  const evalHtml = loop().kind === "eval" && ui.evalShown ? renderEval(evalEntries(ui.evalShown)) : "";
+  box.innerHTML = own || evalHtml ? own + evalHtml : `<div class="entry sys">Pick a loop on the left, then describe a task below.</div>`;
+  if (stick) box.scrollTop = box.scrollHeight;
+}
+const isActive = (run) => run && (run.phase.state === "running" || run.phase.state === "stopping");
+
+async function attachCurrentRun() {
+  try {
+    const run = await viewerApi("/api/runs/current");
+    if (run) { ui.lastRunId[ui.loop] = run.id; showRun(run); if (isActive(run)) watch(run.id); }
+  } catch { /* viewer not running */ }
+}
+function showRun(run) {
+  ui.run = run;
+  ui.log = [{text: run.request.task, kind: "you"}, ...run.output.map((line) => ({text: line, kind: "line"}))];
+  if (run.phase.state === "ended") endedEntry(run.phase);
+  renderLog(); renderComposer();
+}
+function endedEntry(phase) {
+  const o = phase.outcome || {};
+  const ok = o.kind === "completed";
+  ui.log.push({text: (phase.response ? phase.response + "\n\n" : "") + `Run ${o.kind}${o.detail ? `: ${o.detail}` : ""}.`, kind: ok ? "result" : "result fail"});
+}
+function watch(id) {
+  if (ui.source) ui.source.close();
+  const source = new EventSource(`/v/${ui.loop}/api/runs/${id}/events`);
+  ui.source = source;
+  source.onmessage = (m) => {
+    const ev = JSON.parse(m.data);
+    if (ev.type === "snapshot") showRun(ev.run);
+    else if (ev.type === "output") { say(ev.line, "line"); }
+    else if (ev.type === "phase" && ui.run) {
+      ui.run.phase = ev.phase;
+      if (ev.phase.state === "ended") { endedEntry(ev.phase); renderLog(); source.close(); ui.source = null; if (loop().lessons) loadLessons(); }
+      renderComposer();
+    }
+  };
+  source.onerror = () => { if (source.readyState === EventSource.CLOSED) ui.source = null; };
+}
+
+function renderComposer() {
+  const l = loop(), viewer = l.kind === "viewer";
+  const evalRun = ui.status?.run;
+  const activeViewer = viewer && isActive(ui.run);
+  const activeEval = !viewer && evalRun?.active;
+  const busyElsewhere = otherRun();
+  $("banner").hidden = !busyElsewhere; $("banner").textContent = busyElsewhere ? `A run is going in ${busyElsewhere}. Only one loop can drive the arm at a time.` : "";
+  $("stopRun").hidden = !(activeViewer || activeEval);
+  $("followWrap").hidden = !(viewer && l.follow && !activeViewer && ui.lastRunId[ui.loop]);
+  const text = $("text"), send = $("send");
+  if (activeViewer && l.steer) { text.disabled = false; text.placeholder = "Steer the robot, e.g. stop and open the gripper (\"stop\" ends the run)"; send.textContent = "Steer"; send.disabled = false; }
+  else if (activeViewer) { text.disabled = true; text.placeholder = "This loop can't be steered while it runs. Use Stop run."; send.textContent = "Steer"; send.disabled = true; }
+  else if (activeEval) { text.disabled = true; text.placeholder = "Answer the prompt above while the run is going."; send.textContent = "Start run"; send.disabled = true; }
+  else {
+    text.disabled = false; send.disabled = !!busyElsewhere;
+    const follow = viewer && l.follow && ui.lastRunId[ui.loop] && $("follow").checked;
+    text.placeholder = follow ? "Follow up on the last run, e.g. now put it back" : "Describe what the robot should do";
+    send.textContent = follow ? "Follow up" : "Start run";
+  }
+  const badge = $("runBadge");
+  if (activeViewer) { badge.className = "badge run"; badge.textContent = ui.run.phase.state === "stopping" ? "Stopping" : "Running"; }
+  else if (activeEval) { badge.className = evalRun.prompt ? "badge wait" : "badge run"; badge.textContent = evalRun.prompt ? "Waiting for you" : `Running ${evalRun.seconds}s`; }
+  else { badge.className = "badge"; badge.textContent = "Idle"; }
+}
+function otherRun() {
+  const s = ui.status; if (!s) return null;
+  for (const [k, v] of Object.entries(s.viewers || {})) if (v.run === "running" && k !== ui.loop) return LOOPS[k]?.label || k;
+  if (s.run?.active && loop().kind !== "eval") return "rua_eval";
+  if (loop().kind === "eval" && Object.values(s.viewers || {}).some((v) => v.run === "running")) return "a viewer";
+  return null;
+}
+$("follow").onchange = renderComposer;
+
+$("composer").onsubmit = async (e) => {
+  e.preventDefault();
+  const l = loop(), text = $("text").value.trim();
+  if (!text) { $("runMsg").textContent = "Write a task first."; return; }
+  $("runMsg").textContent = "";
+  try {
+    if (l.kind === "viewer" && isActive(ui.run)) {           // steering
+      await viewerApi(`/api/runs/${ui.run.id}/messages`, {text});
+      $("text").value = ""; $("runMsg").textContent = "Sent: the arm stops and the agent replans."; return;
+    }
+    if (l.kind === "viewer") {
+      const follow = l.follow && ui.lastRunId[ui.loop] && $("follow").checked;
+      const request = {arm: "arm", task: text, cameras: ["wrist"], optionalCameras: [],
+        settings: {provider: $("provider").value, model: $("model").value, reasoningEffort: $("effort").value || null, inferenceMode: null}};
+      if (follow) request.followUpOf = ui.lastRunId[ui.loop];
+      if (l.lessons) request.useLessons = $("useLessons").checked;
+      const run = await viewerApi("/api/runs", request);
+      ui.lastRunId[ui.loop] = run.id; $("text").value = ""; showRun(run); watch(run.id);
+    } else {
+      if (ui.target === "real" && !confirm("This moves the REAL arm. Is the area clear, with the power plug in reach?")) return;
+      await post("/loops/api/run", {agent: ui.loop, task: text, sim: ui.target === "sim", model: $("model").value,
+        max_turns: +$("turns").value, max_seconds: +$("secs").value});
+      ui.log = [{text, kind: "you"}]; ui.evalShown = ""; $("text").value = ""; renderLog();
+    }
+  } catch (err) { $("runMsg").textContent = `Error: ${err.message}`; }
+  refresh();
+};
+$("text").addEventListener("keydown", (e) => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) $("composer").requestSubmit(); });
+$("stopRun").onclick = async () => {
+  try { if (loop().kind === "viewer" && ui.run) await viewerApi(`/api/runs/${ui.run.id}/stop`, {}); else await post("/loops/api/run/stop"); }
+  catch (e) { $("runMsg").textContent = `Error: ${e.message}`; }
+  refresh();
+};
+async function answer(text) { try { await post("/loops/api/run/answer", {text}); } catch (e) { $("runMsg").textContent = `Error: ${e.message}`; } refresh(); }
+
+/* ---------- polling ---------- */
+async function refresh() {
+  let s; try { s = await (await fetch("/loops/api/status")).json(); } catch { $("status").innerHTML = "<dt>UI</dt><dd>not reachable</dd>"; return; }
+  ui.status = s;
+  const armDot = (a) => a ? `<span class="dot ${a.mode === "disabled" ? "ok" : "warn"}"></span>${esc(a.mode)}` : `<span class="dot bad"></span>down`;
+  $("status").innerHTML = `<dt>Real arm</dt><dd>${armDot(s.station)}</dd><dt>Camera</dt><dd><span class="dot ${s.camera ? "ok" : "bad"}"></span>${s.camera ? "frames OK" : "no frames"}</dd>
+    <dt>Stand-in</dt><dd>${armDot(s.sim)}</dd>` + Object.entries(s.viewers).map(([k, v]) => `<dt>${esc(v.label)}</dt><dd><span class="dot ${v.up ? "ok" : "bad"}"></span>${v.up ? (v.run === "running" ? "running a task" : "ready") : "off"}</dd>`).join("");
+  if (loop().kind === "eval") {
+    const r = s.run;
+    if (r.label && r.output !== ui.evalShown) { ui.evalShown = r.output; renderLog(); }
+    const ask = $("ask");
+    if (r.prompt === "enter") { ask.hidden = false; ask.innerHTML = `Set up the table for the task, then <button class="btn primary sm" onclick="answer('')">Start the agent</button>`; }
+    else if (r.prompt === "yn") { ask.hidden = false; ask.innerHTML = `Was the task done as instructed? <button class="btn primary sm" onclick="answer('y')">Yes</button><button class="btn sm" onclick="answer('n')">No</button>`; }
+    else if (r.prompt === "note") { ask.hidden = false; ask.innerHTML = `Note (optional) <input type="text" id="note" style="flex:1;min-width:160px"><button class="btn primary sm" onclick="answer(document.getElementById('note').value)">Save</button>`; }
+    else ask.hidden = true;
+  } else $("ask").hidden = true;
+  renderComposer();
+}
+
+renderLoops();
+if (saved.turns) $("turns").value = saved.turns; if (saved.secs) $("secs").value = saved.secs; if (saved.effort) $("effort").value = saved.effort;
+selectLoop(ui.loop);
+cam(); refreshState();
+setInterval(refresh, 1500); setInterval(refreshState, 1000);
+</script>
+</body>
+</html>
