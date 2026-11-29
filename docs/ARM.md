@@ -63,9 +63,19 @@ Found 29 Nov 2026, about 14:10. Not fixed. The arm cannot be enabled in RUA unti
 | On both sides of centre | The same |
 | Its stored settings | Same as the other motors: position mode, limits 675 to 3419, lock 0. Its position offset is -1894, the largest of the six. |
 
-What this suggests, not proven: the motor behaves as if its real target is far below wherever we tell it to go. The base motor's sensor wrap point sits inside its turning range, which is why calibration gave it such a large offset. The likely fix is mechanical: take the base horn off, turn the motor to the middle of its range, put the horn back, and calibrate again so the offset is small. Ask Hebbian before trying anything else.
+Ruled out by test, 29 Nov about 14:30:
+| Idea | Test | Result |
+|------|------|--------|
+| The stored position offset causes it | Offset set to -1894, 0, -1300 and 500 in turn, angle limits opened fully | Runs away every time. Settings were restored afterwards. |
+| The test itself is wrong | Same half-second hold test on the gripper, wrist roll and wrist flex | All three hold perfectly, with zero load |
+| Different firmware or settings | Every stored setting and the firmware version read from all six motors | Motor 1 matches the others |
+| It depends on where the base is pointing | Tested on both sides of centre | Same |
 
-Until then, do not enable this arm. The tests above were run with a script that switches the motor off after 10 degrees of travel.
+So it is not a setting. Motor 1 drives one way whenever it is powered, whatever it is told, while its reported effort climbs as it tries to correct. That points to a fault inside that motor (its drive electronics or its position sensing), not to calibration or RUA.
+
+The fix is to replace the base motor with another 7.4 V STS3215 of the same gear ratio, give it number 1 (`scripts/motors.py`), and calibrate again. A motor from our second follower arm would fit. Leader-arm motors may have a different gear ratio, so check before using one.
+
+Until then, do not enable this arm. Every test above used a script that switches the motor off after a few degrees of travel.
 
 ## Numbering motors without taking the arm apart
 `scripts/motors.py` does it using the arm's own short cables. It needs `pyserial`:
