@@ -17,6 +17,7 @@ Both pictures were taken on 29 November 2026 with our own arm connected and its 
 ## Contents
 - [The problem](#the-problem)
 - [Features](#features)
+- [Innovation highlights](#innovation-highlights)
 - [How it works](#how-it-works)
 - [Constraints and how we worked around them](#constraints-and-how-we-worked-around-them)
 - [Numbers](#numbers)
@@ -54,6 +55,17 @@ Argonomy adds all three to RUA's own viewer and agent loop, as one patch.
 | 10 | **Lessons sent once** | Lessons go into the system prompt, not into every observation, so they are not paid for again on each turn. |
 
 Why this should make runs faster and more accurate with no training, and what to measure: [docs/WHY.md](docs/WHY.md).
+
+## Innovation highlights
+- **Built into the SDK, not on top of it.** One patch on RUA's own viewer and agent loop. RUA's 207 tests still pass.
+- **Memory with no training.** Lessons are plain text the agent writes when it finishes. Nothing is trained, fine-tuned or demonstrated.
+- **Steering reuses what RUA already had.** RUA can stop an arm without holding control, and its loop already knows how to recover from an interruption. We treat an operator message as one, so a spoken correction needs no new control path.
+- **A stale command never runs.** A move the model chose before the operator spoke is refused, and the model is shown the message first.
+- **Memory you can measure.** One switch runs a task with no lessons, every run logs turns and time, and every lesson keeps its own track record.
+- **The operator stays in charge.** Lessons are readable, each has a switch, and nothing is turned off automatically.
+- **Lessons cost tokens once.** They go into the system prompt, not into every observation.
+- **Hardware worked around, not swapped.** Six motors that all answered to the same number were renumbered through the arm's own cables, without taking the arm apart. A runaway base motor was diagnosed with a script that cuts power after ten degrees of travel. Both are written up in [docs/ARM.md](docs/ARM.md).
+- **A path to robot skills.** A lesson list plus a saved action sequence is a skill. RUA can already compile and import the second half. See [From lessons to robot skills](#from-lessons-to-robot-skills).
 
 ## How it works
 Everything sits inside RUA's example viewer and agent loop. Nothing new runs beside it.
