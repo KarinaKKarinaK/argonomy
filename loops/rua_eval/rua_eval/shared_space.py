@@ -75,19 +75,30 @@ def for_arms(arms: Sequence[str]) -> Callable[[tuple[Any, ...]], Iterable[Any]]:
 
 
 def arm_notes(arms: Sequence[str]) -> str:
+    """Prompt notes for a two-arm station, from tests on RUA 0.1.11's station: both arms' goals in
+    one step run together; a step with an arm goal and a gripper, or with two grippers, is refused
+    ("Use separate steps for grouped arm motion and each jaw movement"; two grippers once passed,
+    then were refused for a Gemini plan). Two action_sequence calls in one reply run in parallel
+    (RobotTools.execute gathers them), which is how both grippers close at the same moment."""
     if len(arms) < 2:
         return ""
     names = ", ".join(arms)
     return (
         f"\n\nTwo-arm setup: you control {len(arms)} SO-101 arms ({names}) that share one world "
         "frame (+X forward, +Y left, +Z up); each arm's state gives its shoulder_pan_axis_position_mm. "
-        "In action_sequence every step has an `arms` map naming the arms that move in it; "
-        "the arms in one step move together and the station checks they keep clear of each "
-        "other. Move each gripper in a step of its own, apart from arm moves and the other "
-        "gripper. Waypoints and timing need a single-arm step. preview_pose takes `arm`. "
-        "Use the arm nearer an object unless the task needs both; hold an object with one arm "
-        "while the other works on it, or pass it between them over the middle. An arm not "
-        "named in a step holds still, so park the idle arm clear of the other's path."
+        "In action_sequence every step has an `arms` map naming the arms that move in it, and the "
+        "arms named in one step move AT THE SAME TIME (the station plans them together and checks "
+        "they keep clear of each other). An arm not named in a step holds still. "
+        "Rules: a step may move several arms' goals together, but a gripper must be the only thing "
+        "in its step (no arm goal, no other gripper). Waypoints and timing need a single-arm step. "
+        "preview_pose takes `arm`.\n"
+        "Doing things simultaneously: action_sequence calls made in the SAME reply run in parallel. "
+        "When both arms do the same kind of subtask (for example each grasps an object), first find "
+        "both targets (observe, and preview both poses), then for each phase: arm moves as ONE "
+        "action_sequence step naming both arms (both above their objects; both descend; both lift), "
+        "and gripper changes as TWO action_sequence calls in the same reply, one per arm (both "
+        "open; both close), so both grasps happen at the same moment. Split the arms in time only "
+        "when one must wait for the other (a handover) or when a step for one arm was refused."
     )
 
 
