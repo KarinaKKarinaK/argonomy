@@ -36,6 +36,7 @@
   <button class="main" id="run">Run</button>
   <label class="small"><input type="checkbox" id="mem" checked> Memory on</label>
   <label class="small"><input type="checkbox" id="blind"> Camera covered</label>
+  <button id="reset" title="Fake table only: puts the watch and obstacles back">Reset fake table</button>
 </div>
 
 <h2>Talk to it (during a run it steers, between runs it is a follow-up)</h2>
@@ -50,7 +51,7 @@
 <div class="big">
   <div>Clock <b id="clock">60.0</b></div>
   <div>Touches <b id="touches">-</b></div>
-  <div>Model calls <b id="calls">-</b></div>
+  <div>Brain calls <b id="calls">-</b></div>
   <div>Result <b id="result">-</b></div>
 </div>
 
@@ -111,6 +112,7 @@ const send = text => { if (text.trim()) post("/say", {text}); $("msg").value = "
 $("send").onclick = () => send($("msg").value);
 $("msg").onkeydown = e => { if (e.key === "Enter") send($("msg").value); };
 $("stop").onclick = () => send("stop");
+$("reset").onclick = () => post("/reset");
 
 // Voice: the browser turns speech into text. It goes down the same path as typing.
 const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;

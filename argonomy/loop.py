@@ -94,7 +94,7 @@ class Session:
                 return {"run": run_id, "status": "failed", "touches": 0, "touched": [], "seconds": 0.0}
             else:
                 steps = self.brain.plan(job, scene, lessons, target)
-                ev.emit("plan", f"Planned {len(steps)} steps", by="gemini", steps=steps)
+                ev.emit("plan", f"Planned {len(steps)} steps", by=self.brain.name, steps=steps)
 
             # Act, and listen while acting
             status, blocked_by, too_heavy, done_steps, i = "done", None, [], [], 0
@@ -107,19 +107,19 @@ class Session:
                         ev.emit("steer", "Stopped.", by="code")
                         break
                     steps = steps[:i] + self.brain.revise(msg, self.robot.position(), steps[i:])
-                    ev.emit("steer", f"Changed plan after: {msg}", by="gemini", steps=steps[i:])
+                    ev.emit("steer", f"Changed plan after: {msg}", by=self.brain.name, steps=steps[i:])
                     continue
                 step = steps[i]
                 if step["do"] == "clear":
                     out = self.robot.clear(step["what"])
-                    ev.emit("move", f"Clear the {step['what']}: {out['status']}", by="rua")
+                    ev.emit("move", f"Clear the {step['what']}: {out['status']}", by=self.robot.name)
                     if out["status"] == "too_heavy":
                         too_heavy.append(step["what"])
                 else:
                     out = self.robot.push_to(step["to"])
                     if out["status"] == "interrupted":
                         continue  # a message is waiting, handle it at the top of the loop
-                    ev.emit("move", f"Push to {[round(v) for v in step['to']]}: {out['status']}", by="rua")
+                    ev.emit("move", f"Push to {[round(v) for v in step['to']]}: {out['status']}", by=self.robot.name)
                     if out["status"] == "blocked":
                         status, blocked_by = "failed", out["by"]
                         break
@@ -137,7 +137,7 @@ class Session:
             # Learn
             if use_memory and status != "stopped":
                 for text in mem.learn(self.brain.explain(result), run_id):
-                    ev.emit("lesson", text, by="gemini")
+                    ev.emit("lesson", text, by=self.brain.name)
                 if status == "done" and result["touches"] == 0 and not follow_up and not mem.data["route"]:
                     mem.data["route"], mem.data["job"] = done_steps, job
                     mem.data["start"], mem.data["goal"] = self.start, target
