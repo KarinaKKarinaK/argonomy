@@ -227,12 +227,12 @@ switch to the real arm.
 
 For a faster phone stream, use the [public phone camera page](https://quanghpv.github.io/loops-phone-camera/).
 Its source is in [QuangHPV/loops-phone-camera](https://github.com/QuangHPV/loops-phone-camera),
-with a copy under `docs/phone-camera/` in this repo. It targets 30 fps at
-640 × 480 by default and sends the camera track directly, without a canvas copy.
+based on Hebbian's full phone client. It keeps the camera, lens, zoom, and
+orientation controls and targets 720p at 30 fps. Actual frame rate and latency
+depend on the phone and network.
 Set `HEBBIAN_PHONE_PAGE_URL` to that URL in the private `loops/.env`, restart
 the RUA station or stand-in, and create a new invite. The station generates
-the QR code for the selected page. The phone page shows actual sent fps and
-network round trip time. It uses no microphone. Keep the invite private: its
+the QR code for the selected page. Keep the invite private: its
 URL fragment contains a one-hour LiveKit publishing token.
 
 ## Tests
@@ -301,7 +301,6 @@ All paths are under `examples/typescript/` in RUA.
 | `loops/` | Loops workbench, studio and `rua_eval` |
 | `docs/WHY.md` | The gaps addressed, speed and accuracy with no training, what to measure, demo tasks |
 | `docs/ARM.md` | Our arm: setup, the fixes, and the open base motor fault |
-| `docs/phone-camera/` | A copy of the phone camera page |
 | `HABIT-policy-training/` | Pinned submodule, training code for the HABIT dataset |
 | `setup/rua_hackathon_skill/` | Hebbian's hackathon setup guide, kept for reference |
 | `argonomy/`, `run.py`, `web/`, `tests/` | An earlier Python prototype of the same behaviour on a fake table. Not part of the demo. `python3 tests/test_argonomy.py` runs its 9 checks. |

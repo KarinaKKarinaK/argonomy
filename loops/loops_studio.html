@@ -344,11 +344,17 @@ document.querySelectorAll("[data-arm]").forEach((b) => b.onclick = async () => {
 /* ---------- right top: camera and arm state ---------- */
 let camUrl = null;
 let liveRoom = null, liveTrack = null, liveStation = null, liveConnecting = false, lastLiveAttempt = 0;
-let renderedFps = 0, frameCount = 0, frameSampleAt = performance.now();
+let renderedFps = 0, frameCount = 0, frameSampleAt = performance.now(), videoDelayMs = null;
 const liveTracks = new Map();
 if ($("liveCam").requestVideoFrameCallback) {
-  const countFrame = (now) => {
-    if (liveTrack) frameCount++;
+  const countFrame = (now, metadata) => {
+    if (liveTrack) {
+      frameCount++;
+      // WebRTC captureTime is an estimate of when the phone captured this frame.
+      const delay = now - metadata.captureTime;
+      if (Number.isFinite(delay) && delay >= 0 && delay < 30000)
+        videoDelayMs = videoDelayMs == null ? Math.round(delay) : Math.round(videoDelayMs * 0.7 + delay * 0.3);
+    }
     if (now - frameSampleAt >= 1000) {
       renderedFps = liveTrack ? Math.round(frameCount * 1000 / (now - frameSampleAt)) : 0;
       frameCount = 0; frameSampleAt = now;
@@ -362,7 +368,7 @@ function showLiveTrack() {
   if (liveTrack !== track) {
     if (liveTrack) liveTrack.detach(video);
     liveTrack = track || null;
-    renderedFps = 0; frameCount = 0; frameSampleAt = performance.now();
+    renderedFps = 0; videoDelayMs = null; frameCount = 0; frameSampleAt = performance.now();
     if (liveTrack) { liveTrack.attach(video); void video.play().catch(() => {}); }
   }
   video.hidden = !liveTrack;
@@ -419,7 +425,7 @@ async function refreshState() {
   let s; try { s = await (await fetch(`/loops/api/state?target=${sim() ? "sim" : "real"}`)).json(); } catch { return; }
   const a = s.arm;
   const modeClass = !a ? "bad" : a.mode === "holding" ? "warn" : a.mode === "disabled" ? "ok" : a.fault ? "bad" : "warn";
-  $("chips").innerHTML = `<span class="chip live">${esc(ui.camera)}</span><span class="chip">${liveTrack ? `WebRTC ${renderedFps || "…"} fps` : "JPEG"}</span>` + (a ? `<span class="chip">${esc(a.mode)}</span>` : `<span class="chip">no arm</span>`);
+  $("chips").innerHTML = `<span class="chip live">${esc(ui.camera)}</span><span class="chip">${liveTrack ? `WebRTC ${renderedFps || "…"} fps` : "JPEG"}</span>${liveTrack && videoDelayMs != null ? `<span class="chip">~${videoDelayMs} ms video delay</span>` : ""}` + (a ? `<span class="chip">${esc(a.mode)}</span>` : `<span class="chip">no arm</span>`);
   if (!a) { $("tele").innerHTML = `<dt>Arm</dt><dd>not reachable</dd>`; $("joints").innerHTML = ""; return; }
   const t = a.tool_mm || [];
   const g = a.gripper == null ? null : Math.round(Math.max(0, Math.min(1, a.gripper)) * 100);
@@ -615,6 +621,9 @@ async function refresh() {
   ui.status = s;
   void ensureLive(s.camera_station);
   const cameras = Array.isArray(s.cameras) ? s.cameras : [];
+  // A restarted station gets a new LiveKit room; discard video from its old room.
+  if (liveTrack && ui.camera.startsWith("phone_") && !cameras.some((camera) => camera.name === ui.camera && camera.available))
+    void resetLive();
   const names = [...new Set(["wrist", ui.camera, ...cameras.map((c) => c.name)])];
   const options = names.map((name) => `<option value="${esc(name)}">${esc(name)}${cameras.find((c) => c.name === name)?.available ? " · ready" : ""}</option>`).join("");
   if ($("cameraSelect").dataset.options !== options) { $("cameraSelect").innerHTML = options; $("cameraSelect").dataset.options = options; }
