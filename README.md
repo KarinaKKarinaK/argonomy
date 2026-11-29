@@ -144,7 +144,7 @@ sequenceDiagram
 | `POST /api/runs` with `useLessons: false` | Runs with no lessons, for comparison |
 
 ### Files the patch touches
-All paths are under `examples/typescript/` in RUA. 20 files, 1,714 lines added, 26 removed, no new dependencies.
+All paths are under `examples/typescript/` in RUA. 20 files, 1,721 lines added, 26 removed, no new dependencies.
 
 | File | Change |
 |------|--------|

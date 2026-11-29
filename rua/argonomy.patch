@@ -1416,10 +1416,10 @@ index f6ee017..682c013 100644
        {!settingsLocked &&
 diff --git a/examples/typescript/viewer/src/features/agent/operator-panel.tsx b/examples/typescript/viewer/src/features/agent/operator-panel.tsx
 new file mode 100644
-index 0000000..37025ed
+index 0000000..b22d97e
 --- /dev/null
 +++ b/examples/typescript/viewer/src/features/agent/operator-panel.tsx
-@@ -0,0 +1,685 @@
+@@ -0,0 +1,692 @@
 +// WHY: The operator's side of a run. A message during a run steers it, a message after a run
 +// starts a follow-up that knows the last one, and lessons kept between runs can be switched off.
 +// Each section is a `control-options` block, the same element the viewer uses for Run options.
@@ -2061,9 +2061,6 @@ index 0000000..37025ed
 +                  );
 +                })}
 +                <TurnsOverRuns runs={charted} />
-+                <RunTimeline
-+                  runs={history.slice(0, RUNS_ON_TIMELINE).reverse()}
-+                />
 +              </>
 +            ) : (
 +              <p className="text-xs">
@@ -2071,34 +2068,44 @@ index 0000000..37025ed
 +                turns here.
 +              </p>
 +            )}
-+            <ul className="m-0 grid list-none gap-2 p-0">
-+              {history.slice(0, RUNS_SHOWN).map((past) => (
-+                <li key={past.id} className="grid gap-0.5">
-+                  <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-2">
-+                    <span
-+                      className="truncate text-xs"
-+                      title={past.request.task}
-+                    >
-+                      {past.request.task}
-+                    </span>
-+                    <span className="text-xs tabular-nums">
-+                      {past.phase.state === "ended"
-+                        ? past.phase.outcome.kind
-+                        : past.phase.state}
-+                      {past.usage
-+                        ? `, ${plural(past.usage.turns, "turn")}`
-+                        : ""}
-+                      {runSeconds(past) !== null
-+                        ? `, ${runSeconds(past)} s`
-+                        : ""}
-+                    </span>
-+                  </div>
-+                  <p className="text-xs text-muted-foreground">
-+                    {whatChanged(past)}
-+                  </p>
-+                </li>
-+              ))}
-+            </ul>
++            <details>
++              <summary className="cursor-pointer text-xs">
++                Timeline and each run
++              </summary>
++              <div className="mt-2 grid gap-3">
++                <RunTimeline
++                  runs={history.slice(0, RUNS_ON_TIMELINE).reverse()}
++                />
++                <ul className="m-0 grid list-none gap-2 p-0">
++                  {history.slice(0, RUNS_SHOWN).map((past) => (
++                    <li key={past.id} className="grid gap-0.5">
++                      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-2">
++                        <span
++                          className="truncate text-xs"
++                          title={past.request.task}
++                        >
++                          {past.request.task}
++                        </span>
++                        <span className="text-xs tabular-nums">
++                          {past.phase.state === "ended"
++                            ? past.phase.outcome.kind
++                            : past.phase.state}
++                          {past.usage
++                            ? `, ${plural(past.usage.turns, "turn")}`
++                            : ""}
++                          {runSeconds(past) !== null
++                            ? `, ${runSeconds(past)} s`
++                            : ""}
++                        </span>
++                      </div>
++                      <p className="text-xs text-muted-foreground">
++                        {whatChanged(past)}
++                      </p>
++                    </li>
++                  ))}
++                </ul>
++              </div>
++            </details>
 +          </>
 +        )}
 +      </details>
