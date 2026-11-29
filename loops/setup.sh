@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One-shot setup on a fresh laptop: both RUA viewers, rua_eval, and a .env for the Gemini key.
+# One-shot setup on a fresh laptop: both RUA viewers, rua_eval, and a .env for Gemini and LiveKit keys.
 #
 #   cd loops && ./setup.sh
 #
@@ -7,7 +7,8 @@
 #   ../rua-checkout   Hebbian RUA v0.1.11 + rua/argonomy.patch, built   (Argonomy viewer, :8794)
 #   ./rua             Hebbian RUA at STOCK_COMMIT + patches/stock-viewer-csp.patch, built  (stock viewer, :8793)
 #   ./rua_eval/.venv  uv environment for rua_eval
-#   ./.env            from .env.example if missing (put GEMINI_API_KEY in it)
+#   ./.env            from .env.example if missing (put Gemini and LiveKit keys in it)
+#   ../HABIT-policy-training  submodule: pi0.5 + GR00T N1.6 training on HABIT (code only; train on a CUDA box)
 # Safe to re-run: existing checkouts are reused and patches are not applied twice.
 set -euo pipefail
 
@@ -18,6 +19,9 @@ STOCK_COMMIT="84f219aa6cd8033a4a15bf177cb12044171fc0b6"  # "Pin examples to 0.1.
 for tool in git pnpm node uv curl lsof python3; do
   command -v "$tool" >/dev/null 2>&1 || { echo "Missing: $tool (see loops/CLAUDE.md)" >&2; exit 1; }
 done
+
+echo "== HABIT policy training (submodule)"
+git -C "$REPO" submodule update --init HABIT-policy-training
 
 echo "== Argonomy viewer (../rua-checkout)"
 "$REPO/scripts/setup_rua.sh" "$REPO/rua-checkout"

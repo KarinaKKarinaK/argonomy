@@ -1,0 +1,3 @@
+[submodule "HABIT-policy-training"]
+	path = HABIT-policy-training
+	url = https://github.com/HABIT-dataset/HABIT-policy-training.git
