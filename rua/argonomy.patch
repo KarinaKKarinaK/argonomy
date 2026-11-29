@@ -536,6 +536,39 @@ index 0000000..86418e2
 +  expect(first?.text).toContain("Leave the cup where it is");
 +  expect(conversation.received[0]?.kind).toBe("observation");
 +});
+diff --git a/examples/typescript/viewer/public/pcm-capture.js b/examples/typescript/viewer/public/pcm-capture.js
+new file mode 100644
+index 0000000..0a56b3e
+--- /dev/null
++++ b/examples/typescript/viewer/public/pcm-capture.js
+@@ -0,0 +1,27 @@
++// WHY: Gemini Live takes 16-bit PCM. This worklet turns microphone frames into 100 ms chunks of it.
++// CONSTRAINT: The viewer's script-src is 'self', so the worklet is a static file, not a blob URL.
++
++class PcmCapture extends AudioWorkletProcessor {
++  constructor() {
++    super();
++    this.chunk = new Int16Array(Math.round(sampleRate / 10));
++    this.filled = 0;
++  }
++
++  process(inputs) {
++    const samples = inputs[0]?.[0];
++    if (!samples) return true;
++    for (const sample of samples) {
++      const clamped = Math.max(-1, Math.min(1, sample));
++      this.chunk[this.filled++] = clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff;
++      if (this.filled === this.chunk.length) {
++        this.port.postMessage(this.chunk.buffer, [this.chunk.buffer]);
++        this.chunk = new Int16Array(this.chunk.length);
++        this.filled = 0;
++      }
++    }
++    return true;
++  }
++}
++
++registerProcessor("pcm-capture", PcmCapture);
 diff --git a/examples/typescript/viewer/server/src/lessons.ts b/examples/typescript/viewer/server/src/lessons.ts
 new file mode 100644
 index 0000000..35d6246
@@ -668,10 +701,10 @@ index 0000000..35d6246
 +  };
 +}
 diff --git a/examples/typescript/viewer/server/src/main.ts b/examples/typescript/viewer/server/src/main.ts
-index 66c22c5..fb75933 100644
+index 66c22c5..e5d0b79 100644
 --- a/examples/typescript/viewer/server/src/main.ts
 +++ b/examples/typescript/viewer/server/src/main.ts
-@@ -9,6 +9,7 @@ import { csrf } from "hono/csrf";
+@@ -9,11 +9,13 @@ import { csrf } from "hono/csrf";
  import { proxy } from "hono/proxy";
  import { API_KEY_VARIABLES } from "../../../agent/src/providers/types.js";
  import { configuredProviders } from "../../../agent/src/run.js";
@@ -679,7 +712,13 @@ index 66c22c5..fb75933 100644
  import { manualSessions } from "./manual-sessions.js";
  import { allowedViewerOrigins } from "./origins.js";
  import { RunManager } from "./run-manager.js";
-@@ -52,6 +53,9 @@ const manager = new RunManager({
+ import { fileRunStore } from "./run-store.js";
+ import { createApp } from "./server.js";
++import { DEFAULT_VOICE_MODEL, geminiVoiceTokens } from "./voice-token.js";
+ 
+ // CONSTRAINT: Model keys may live in a .env file in the working directory; exported variables win.
+ try {
+@@ -52,6 +54,9 @@ const manager = new RunManager({
    now: Date.now,
    store: fileRunStore(environment["AGENT_RUNS_DIR"] ?? ".agent-runs"),
    newId: randomUUID,
@@ -689,6 +728,18 @@ index 66c22c5..fb75933 100644
  });
  await manager.open();
  
+@@ -59,6 +64,11 @@ const app = createApp({
+   manager,
+   allowedOrigins,
+   configuredProviders: configuredProviders(environment),
++  voice: {
++    model: environment["GEMINI_LIVE_MODEL"] ?? DEFAULT_VOICE_MODEL,
++    serverKey: environment["GEMINI_API_KEY"] || undefined,
++    mint: geminiVoiceTokens(),
++  },
+ });
+ const recording = createRecordingClient(stationUrl);
+ const protectRecordingWrite = csrf({
 diff --git a/examples/typescript/viewer/server/src/run-manager.ts b/examples/typescript/viewer/server/src/run-manager.ts
 index a2914b7..2322dbf 100644
 --- a/examples/typescript/viewer/server/src/run-manager.ts
@@ -898,7 +949,7 @@ index a2914b7..2322dbf 100644
      this.end(
        entry,
 diff --git a/examples/typescript/viewer/server/src/server.ts b/examples/typescript/viewer/server/src/server.ts
-index d1618fa..b56f2b8 100644
+index d1618fa..3cf9051 100644
 --- a/examples/typescript/viewer/server/src/server.ts
 +++ b/examples/typescript/viewer/server/src/server.ts
 @@ -7,7 +7,9 @@ import { streamSSE } from "hono/streaming";
@@ -911,7 +962,46 @@ index d1618fa..b56f2b8 100644
    type Provider,
    RUN_STREAM_HEARTBEAT_EVENT,
    type RunEvent,
-@@ -90,6 +92,34 @@ export function createApp({
+@@ -20,6 +22,7 @@ import {
+   RunNotFoundError,
+   RunSettingsError,
+ } from "./run-manager.js";
++import { type MintVoiceToken, VoiceTokenError } from "./voice-token.js";
+ 
+ const RUN_STREAM_HEARTBEAT_MILLISECONDS = 10_000;
+ 
+@@ -27,12 +30,21 @@ export interface AppOptions {
+   manager: RunManager;
+   allowedOrigins: string[];
+   configuredProviders: readonly Provider[];
++  voice?: VoiceOptions;
++}
++
++export interface VoiceOptions {
++  model: string;
++  // WHY: The viewer's own Gemini key wins. Without one, the browser's saved key is used for this request only.
++  serverKey: string | undefined;
++  mint: MintVoiceToken;
+ }
+ 
+ export function createApp({
+   manager,
+   allowedOrigins,
+   configuredProviders,
++  voice,
+ }: AppOptions): Hono {
+   const app = new Hono();
+   app.use("/api/*", cors({ origin: allowedOrigins }));
+@@ -46,6 +58,8 @@ export function createApp({
+       return context.json({ detail: error.message }, 404);
+     if (error instanceof RunSettingsError)
+       return context.json({ detail: error.message }, 400);
++    if (error instanceof VoiceTokenError)
++      return context.json({ detail: error.message }, 502);
+     console.error(error);
+     return context.json({ detail: error.message }, 500);
+   });
+@@ -90,6 +104,45 @@ export function createApp({
    app.post("/api/runs/:id/stop", (context) =>
      context.json(manager.stop(context.req.param("id"))),
    );
@@ -919,6 +1009,17 @@ index d1618fa..b56f2b8 100644
 +    const body = await readJson(context.req.json(), operatorTextSchema);
 +    if (!body.success) return context.json({ detail: body.detail }, 400);
 +    return context.json(manager.say(context.req.param("id"), body.data.text));
++  });
++  app.post("/api/voice/session", async (context) => {
++    if (voice === undefined)
++      return context.json({ detail: "Voice is not set up." }, 404);
++    const key = voice.serverKey ?? context.req.header("X-Model-Api-Key");
++    if (!key)
++      return context.json(
++        { detail: "Add a Gemini key in Settings to use voice." },
++        400,
++      );
++    return context.json({ token: await voice.mint(key), model: voice.model });
 +  });
 +  app.get("/api/lessons", async (context) =>
 +    context.json(await manager.lessons.list()),
@@ -946,6 +1047,57 @@ index d1618fa..b56f2b8 100644
    app.get("/api/runs/:id/events", (context) => {
      const id = context.req.param("id");
      // WHY: An unknown run must return 404 before the stream commits its headers.
+diff --git a/examples/typescript/viewer/server/src/voice-token.ts b/examples/typescript/viewer/server/src/voice-token.ts
+new file mode 100644
+index 0000000..0cd69d6
+--- /dev/null
++++ b/examples/typescript/viewer/server/src/voice-token.ts
+@@ -0,0 +1,45 @@
++// WHY: Hands-free voice runs Gemini Live in the browser. The browser gets a short-lived token
++// for one session, so the Gemini key never leaves the viewer server.
++
++const TOKEN_URL =
++  "https://generativelanguage.googleapis.com/v1beta/auth_tokens";
++const SESSION_MINUTES = 30;
++const CONNECT_WITHIN_SECONDS = 60;
++export const DEFAULT_VOICE_MODEL = "gemini-3.8-live";
++
++export type MintVoiceToken = (apiKey: string) => Promise<string>;
++
++export class VoiceTokenError extends Error {}
++
++// CONSTRAINT: The token carries no setup constraints. A constrained token makes Live ignore the
++// tools the browser declares, and the tools are how voice reaches the arm.
++export function geminiVoiceTokens(
++  fetchImpl: typeof fetch = fetch,
++  now: () => number = Date.now,
++): MintVoiceToken {
++  return async (apiKey) => {
++    const issued = now();
++    const response = await fetchImpl(TOKEN_URL, {
++      method: "POST",
++      headers: { "Content-Type": "application/json", "x-goog-api-key": apiKey },
++      body: JSON.stringify({
++        uses: 1,
++        expireTime: new Date(issued + SESSION_MINUTES * 60_000).toISOString(),
++        newSessionExpireTime: new Date(
++          issued + CONNECT_WITHIN_SECONDS * 1000,
++        ).toISOString(),
++      }),
++      signal: AbortSignal.timeout(10_000),
++    });
++    const body: unknown = await response.json().catch(() => null);
++    const name =
++      typeof body === "object" && body !== null && "name" in body
++        ? body.name
++        : undefined;
++    if (!response.ok || typeof name !== "string")
++      throw new VoiceTokenError(
++        `Gemini did not issue a voice token (HTTP ${response.status}).`,
++      );
++    return name;
++  };
++}
 diff --git a/examples/typescript/viewer/server/tests/lessons.test.ts b/examples/typescript/viewer/server/tests/lessons.test.ts
 new file mode 100644
 index 0000000..23162bf
@@ -1169,8 +1321,125 @@ index 0000000..23162bf
 +    await rm(directory, { recursive: true });
 +  }
 +});
+diff --git a/examples/typescript/viewer/server/tests/server.test.ts b/examples/typescript/viewer/server/tests/server.test.ts
+index d18398a..1053564 100644
+--- a/examples/typescript/viewer/server/tests/server.test.ts
++++ b/examples/typescript/viewer/server/tests/server.test.ts
+@@ -7,13 +7,17 @@ import {
+ } from "../../shared/run-api.js";
+ import { allowedViewerOrigins } from "../src/origins.js";
+ import { RunManager } from "../src/run-manager.js";
+-import { createApp } from "../src/server.js";
++import { createApp, type VoiceOptions } from "../src/server.js";
++import { geminiVoiceTokens, VoiceTokenError } from "../src/voice-token.js";
+ 
+ afterEach(() => {
+   vi.unstubAllGlobals();
+ });
+ 
+-function app(environment: NodeJS.ProcessEnv = { OPENAI_API_KEY: "key" }) {
++function app(
++  environment: NodeJS.ProcessEnv = { OPENAI_API_KEY: "key" },
++  voice?: VoiceOptions,
++) {
+   new ScriptedStation().install();
+   const manager = new RunManager({
+     stationUrl: "http://station",
+@@ -36,6 +40,7 @@ function app(environment: NodeJS.ProcessEnv = { OPENAI_API_KEY: "key" }) {
+     manager,
+     allowedOrigins: ["http://station:8792"],
+     configuredProviders: environment["OPENAI_API_KEY"] ? ["openai"] : [],
++    ...(voice ? { voice } : {}),
+   });
+ }
+ 
+@@ -223,3 +228,84 @@ test("an idle run event stream sends a heartbeat", async () => {
+     vi.useRealTimers();
+   }
+ });
++
++test("a voice session is minted with the server key, else the browser key", async () => {
++  const keysUsed: string[] = [];
++  const voice = (serverKey: string | undefined): VoiceOptions => ({
++    model: "gemini-3.8-live",
++    serverKey,
++    mint: async (key) => {
++      keysUsed.push(key);
++      return "auth_tokens/one-use";
++    },
++  });
++  const session = { method: "POST" };
++  const withBrowserKey = {
++    method: "POST",
++    headers: { "X-Model-Api-Key": "browser-key" },
++  };
++
++  const served = await app({}, voice("server-key")).request(
++    "/api/voice/session",
++    withBrowserKey,
++  );
++  expect(await served.json()).toEqual({
++    token: "auth_tokens/one-use",
++    model: "gemini-3.8-live",
++  });
++  expect(
++    (
++      await app({}, voice(undefined)).request(
++        "/api/voice/session",
++        withBrowserKey,
++      )
++    ).status,
++  ).toBe(200);
++  expect(keysUsed).toEqual(["server-key", "browser-key"]);
++  expect(
++    (await app({}, voice(undefined)).request("/api/voice/session", session))
++      .status,
++  ).toBe(400);
++  expect((await app({}).request("/api/voice/session", session)).status).toBe(
++    404,
++  );
++});
++
++test("a refused voice token is a gateway error, not a crash", async () => {
++  const server = app(
++    {},
++    {
++      model: "gemini-3.8-live",
++      serverKey: "key",
++      mint: async () => {
++        throw new VoiceTokenError("Gemini did not issue a voice token.");
++      },
++    },
++  );
++  const response = await server.request("/api/voice/session", {
++    method: "POST",
++  });
++  expect(response.status).toBe(502);
++});
++
++test("voice tokens are single use, short lived and carry no setup", async () => {
++  let sent: { url: string; init: RequestInit } | undefined;
++  const mint = geminiVoiceTokens(
++    async (url, init) => {
++      sent = { url: String(url), init: init ?? {} };
++      return Response.json({ name: "auth_tokens/abc" });
++    },
++    () => Date.UTC(2026, 10, 29, 12),
++  );
++  expect(await mint("key")).toBe("auth_tokens/abc");
++  expect(sent?.url).toContain("/v1beta/auth_tokens");
++  expect(JSON.parse(String(sent?.init.body))).toEqual({
++    uses: 1,
++    expireTime: "2026-11-29T12:30:00.000Z",
++    newSessionExpireTime: "2026-11-29T12:01:00.000Z",
++  });
++  const refused = geminiVoiceTokens(async () =>
++    Response.json({ error: {} }, { status: 403 }),
++  );
++  await expect(refused("key")).rejects.toThrow("HTTP 403");
++});
 diff --git a/examples/typescript/viewer/shared/run-api.ts b/examples/typescript/viewer/shared/run-api.ts
-index 5b75774..e304069 100644
+index 5b75774..9000a86 100644
 --- a/examples/typescript/viewer/shared/run-api.ts
 +++ b/examples/typescript/viewer/shared/run-api.ts
 @@ -38,6 +38,10 @@ export const runRequestSchema = z.object({
@@ -1209,7 +1478,7 @@ index 5b75774..e304069 100644
  export const modelProvidersSchema = z.array(
    z.object({
      provider: providerSchema,
-@@ -137,6 +152,26 @@ export type RunEvent = z.infer<typeof runEventSchema>;
+@@ -137,6 +152,32 @@ export type RunEvent = z.infer<typeof runEventSchema>;
  
  export const errorBodySchema = z.object({ detail: z.string() });
  
@@ -1232,15 +1501,21 @@ index 5b75774..e304069 100644
 +  text: z.string().trim().min(1).max(LESSON_TEXT_LIMIT),
 +});
 +export const lessonSwitchSchema = z.object({ on: z.boolean() });
++// WHY: A single-use Gemini Live token, so the browser can talk to Live without holding the key.
++export const voiceSessionSchema = z.object({
++  token: z.string().min(1),
++  model: z.string().min(1),
++});
++export type VoiceSession = z.infer<typeof voiceSessionSchema>;
 +
  export function isRunActive(run: Run | null): boolean {
    return (
      run !== null &&
 diff --git a/examples/typescript/viewer/src/agent-api.ts b/examples/typescript/viewer/src/agent-api.ts
-index ecd4067..ef163e9 100644
+index ecd4067..5f76939 100644
 --- a/examples/typescript/viewer/src/agent-api.ts
 +++ b/examples/typescript/viewer/src/agent-api.ts
-@@ -3,9 +3,12 @@ import {
+@@ -3,10 +3,15 @@ import {
    currentRunSchema,
    errorBodySchema,
    healthSchema,
@@ -1251,9 +1526,12 @@ index ecd4067..ef163e9 100644
    type RunRequest,
 +  runHistorySchema,
    runSchema,
++  type VoiceSession,
++  voiceSessionSchema,
  } from "../shared/run-api.js";
  
-@@ -60,4 +63,27 @@ export const agentApi = {
+ async function agentJson<T>(
+@@ -60,4 +65,32 @@ export const agentApi = {
      }),
    stopRun: (baseUrl: string, id: string): Promise<Run> =>
      agentJson(baseUrl, `/api/runs/${id}/stop`, runSchema, { method: "POST" }),
@@ -1272,6 +1550,11 @@ index ecd4067..ef163e9 100644
 +    agentJson(baseUrl, "/api/lessons", lessonsSchema, jsonPost({ text })),
 +  switchLesson: (baseUrl: string, id: string, on: boolean): Promise<Lesson[]> =>
 +    agentJson(baseUrl, `/api/lessons/${id}`, lessonsSchema, jsonPost({ on })),
++  voiceSession: (baseUrl: string, apiKey?: string): Promise<VoiceSession> =>
++    agentJson(baseUrl, "/api/voice/session", voiceSessionSchema, {
++      method: "POST",
++      ...(apiKey ? { headers: { "X-Model-Api-Key": apiKey } } : {}),
++    }),
  };
 +
 +function jsonPost(body: unknown): RequestInit {
@@ -1282,7 +1565,7 @@ index ecd4067..ef163e9 100644
 +  };
 +}
 diff --git a/examples/typescript/viewer/src/features/agent/agent-control.tsx b/examples/typescript/viewer/src/features/agent/agent-control.tsx
-index f6ee017..c6f5e0a 100644
+index f6ee017..def956a 100644
 --- a/examples/typescript/viewer/src/features/agent/agent-control.tsx
 +++ b/examples/typescript/viewer/src/features/agent/agent-control.tsx
 @@ -41,6 +41,7 @@ import {
@@ -1312,7 +1595,33 @@ index f6ee017..c6f5e0a 100644
          if (!started) throw new MessageNotSentError();
          if (!runtime.thread.composer.getState().text) {
            runtime.thread.composer.setText(messageText);
-@@ -452,7 +456,8 @@ export function AgentControl({
+@@ -275,6 +279,25 @@ export function AgentControl({
+   useEffect(() => {
+     runtime.thread.composer.setText(task);
+   }, [runtime, task]);
++  // WHY: A new task from the operator panel is checked and built the same way as one typed above.
++  async function startTask(text: string): Promise<string | null> {
++    if (unavailable) return unavailable;
++    if (keyMissing) return "Add a model key in Settings first.";
++    const submission = decideStart(
++      { ...form, task: text },
++      run,
++      armNames,
++      startingRun,
++    );
++    if (submission.kind === "blocked") return submission.reason;
++    const started = await onStartRun(
++      useLessons
++        ? submission.request
++        : { ...submission.request, useLessons: false },
++    );
++    // WHY: The reason is shown on screen; this render's runError predates the attempt.
++    return started ? null : "The run did not start.";
++  }
+   return (
+     <section className="agent-control" aria-label="Agent control">
+       <AssistantRuntimeProvider runtime={runtime}>
+@@ -452,7 +475,8 @@ export function AgentControl({
                </div>
              </div>
              <p className="text-xs">
@@ -1322,13 +1631,14 @@ index f6ee017..c6f5e0a 100644
              </p>
              {!settingsLocked && armNeedsEnable && (
                <p id="enable-arm-hint">
-@@ -644,6 +649,13 @@ export function AgentControl({
+@@ -644,6 +668,14 @@ export function AgentControl({
                </fieldset>
              </details>
            </ComposerPrimitive.Root>
 +          <OperatorPanel
 +            agent={agent}
 +            onStartRun={onStartRun}
++            onStartTask={startTask}
 +            onStopRun={onStopRun}
 +            useLessons={useLessons}
 +            onUseLessonsChange={setUseLessons}
@@ -1336,12 +1646,340 @@ index f6ee017..c6f5e0a 100644
          </ThreadPrimitive.Root>
        </AssistantRuntimeProvider>
        {!settingsLocked &&
+diff --git a/examples/typescript/viewer/src/features/agent/live-voice.ts b/examples/typescript/viewer/src/features/agent/live-voice.ts
+new file mode 100644
+index 0000000..275fd2e
+--- /dev/null
++++ b/examples/typescript/viewer/src/features/agent/live-voice.ts
+@@ -0,0 +1,322 @@
++// WHY: Hands-free voice through Gemini Live. Live listens, answers aloud and calls the operator
++// panel's own actions as tools, so the arm is still driven only by the agent loop.
++// CONSTRAINT: Raw WebSocket, not the Gemini SDK, so the viewer gains no dependency.
++
++import type { VoiceSession } from "../../../shared/run-api.js";
++
++const LIVE_URL =
++  "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained";
++const OUTPUT_SAMPLE_RATE = 24_000;
++const VOICE_NAME = "Kore";
++
++export type VoiceState = "connecting" | "listening" | "speaking";
++
++export interface VoiceTool {
++  name: string;
++  description: string;
++  // CONSTRAINT: Every parameter is a required string; the panel's actions need no other type.
++  parameters: readonly string[];
++  // WHY: The result is words, because Live says it to the operator.
++  run(args: Record<string, string>): Promise<string>;
++  // ROBOT-SAFETY: Only tools marked here may run while Live is relaying a robot update, so an
++  // update can never start or redirect a run with nobody speaking. Stopping is always allowed.
++  duringUpdates?: boolean;
++}
++
++export interface VoiceOptions {
++  session: VoiceSession;
++  instructions: string;
++  tools: readonly VoiceTool[];
++  onState(state: VoiceState): void;
++  // WHY: Gives the transcript so far, so a spoken stop can act before the model answers.
++  onHeard(text: string, utterance: number): void;
++  onClosed(reason: string): void;
++}
++
++export interface VoiceConversation {
++  // WHY: Live relays robot updates, such as how a run ended, in its own voice.
++  tell(text: string): void;
++  close(): void;
++}
++
++export function setupMessage(
++  model: string,
++  instructions: string,
++  tools: readonly VoiceTool[],
++): unknown {
++  return {
++    setup: {
++      model: `models/${model}`,
++      generationConfig: {
++        responseModalities: ["AUDIO"],
++        speechConfig: {
++          voiceConfig: { prebuiltVoiceConfig: { voiceName: VOICE_NAME } },
++        },
++      },
++      systemInstruction: { parts: [{ text: instructions }] },
++      tools: [
++        {
++          functionDeclarations: tools.map((tool) => ({
++            name: tool.name,
++            description: tool.description,
++            ...(tool.parameters.length > 0
++              ? {
++                  parameters: {
++                    type: "OBJECT",
++                    properties: Object.fromEntries(
++                      tool.parameters.map((name) => [name, { type: "STRING" }]),
++                    ),
++                    required: tool.parameters,
++                  },
++                }
++              : {}),
++          })),
++        },
++      ],
++      inputAudioTranscription: {},
++    },
++  };
++}
++
++interface FunctionCall {
++  id: string;
++  name: string;
++  args: Record<string, string>;
++}
++
++// WHY: A server message reduced to what the viewer acts on, so the socket handler stays flat.
++export interface ServerMessage {
++  setupComplete: boolean;
++  audio: string[];
++  heard: string;
++  modelTurn: boolean;
++  interrupted: boolean;
++  turnComplete: boolean;
++  calls: FunctionCall[];
++  cancelled: string[];
++  goAway: boolean;
++}
++
++function record(value: unknown): Record<string, unknown> {
++  return typeof value === "object" && value !== null
++    ? (value as Record<string, unknown>)
++    : {};
++}
++
++function list(value: unknown): unknown[] {
++  return Array.isArray(value) ? value : [];
++}
++
++export function readServerMessage(raw: string): ServerMessage {
++  const message = record(JSON.parse(raw));
++  const content = record(message["serverContent"]);
++  const parts = list(record(content["modelTurn"])["parts"]);
++  const audio = parts.flatMap((part) => {
++    const data = record(record(part)["inlineData"])["data"];
++    return typeof data === "string" ? [data] : [];
++  });
++  const heard = record(content["inputTranscription"])["text"];
++  const calls = list(record(message["toolCall"])["functionCalls"]).flatMap(
++    (entry) => {
++      const call = record(entry);
++      const { id, name } = call;
++      if (typeof id !== "string" || typeof name !== "string") return [];
++      const args = Object.fromEntries(
++        Object.entries(record(call["args"])).map(([key, value]) => [
++          key,
++          String(value),
++        ]),
++      );
++      return [{ id, name, args }];
++    },
++  );
++  return {
++    setupComplete: "setupComplete" in message,
++    audio,
++    heard: typeof heard === "string" ? heard : "",
++    modelTurn: parts.length > 0 || "outputTranscription" in content,
++    interrupted: content["interrupted"] === true,
++    turnComplete: content["turnComplete"] === true,
++    calls,
++    cancelled: list(record(message["toolCallCancellation"])["ids"]).filter(
++      (id): id is string => typeof id === "string",
++    ),
++    goAway: "goAway" in message,
++  };
++}
++
++export function pcmToBase64(pcm: ArrayBuffer): string {
++  const bytes = new Uint8Array(pcm);
++  let binary = "";
++  for (const byte of bytes) binary += String.fromCharCode(byte);
++  return btoa(binary);
++}
++
++export function base64ToSamples(data: string): Float32Array {
++  const binary = atob(data);
++  const bytes = new Uint8Array(binary.length);
++  for (let index = 0; index < binary.length; index += 1)
++    bytes[index] = binary.charCodeAt(index);
++  const pcm = new Int16Array(bytes.buffer, 0, Math.floor(bytes.length / 2));
++  return Float32Array.from(pcm, (sample) => sample / 0x8000);
++}
++
++// INVARIANT: Call from a click handler. Browsers allow audio and the microphone only after a gesture.
++export async function startConversation(
++  options: VoiceOptions,
++): Promise<VoiceConversation> {
++  const capture = new AudioContext();
++  const playback = new AudioContext({ sampleRate: OUTPUT_SAMPLE_RATE });
++  let microphone: MediaStream | null = null;
++  let socket: WebSocket | null = null;
++  let closed = false;
++
++  function close(reason = "") {
++    if (closed) return;
++    closed = true;
++    socket?.close();
++    for (const track of microphone?.getTracks() ?? []) track.stop();
++    void capture.close();
++    void playback.close();
++    options.onClosed(reason);
++  }
++
++  try {
++    microphone = await navigator.mediaDevices.getUserMedia({
++      audio: { echoCancellation: true, noiseSuppression: true },
++    });
++    await capture.audioWorklet.addModule(
++      new URL("pcm-capture.js", document.baseURI),
++    );
++  } catch (error) {
++    close();
++    throw error;
++  }
++  const worklet = new AudioWorkletNode(capture, "pcm-capture");
++  capture.createMediaStreamSource(microphone).connect(worklet);
++  const inputMime = `audio/pcm;rate=${capture.sampleRate}`;
++
++  const live = new WebSocket(
++    `${LIVE_URL}?access_token=${encodeURIComponent(options.session.token)}`,
++  );
++  socket = live;
++  live.binaryType = "arraybuffer";
++  const send = (message: unknown) => {
++    if (live.readyState === WebSocket.OPEN) live.send(JSON.stringify(message));
++  };
++
++  let ready = false;
++  // INVARIANT: True from a robot update until that turn ends or the operator speaks.
++  let relaying = false;
++  let utterance = 0;
++  let heard = "";
++  let playhead = 0;
++  const playing = new Set<AudioBufferSourceNode>();
++  const cancelled = new Set<string>();
++
++  worklet.port.onmessage = (event: MessageEvent<ArrayBuffer>) => {
++    if (ready)
++      send({
++        realtimeInput: {
++          audio: { data: pcmToBase64(event.data), mimeType: inputMime },
++        },
++      });
++  };
++
++  function play(data: string) {
++    const samples = base64ToSamples(data);
++    if (samples.length === 0) return;
++    const buffer = playback.createBuffer(1, samples.length, OUTPUT_SAMPLE_RATE);
++    buffer.copyToChannel(Float32Array.from(samples), 0);
++    const source = playback.createBufferSource();
++    source.buffer = buffer;
++    source.connect(playback.destination);
++    playhead = Math.max(playhead, playback.currentTime);
++    source.start(playhead);
++    playhead += buffer.duration;
++    playing.add(source);
++    options.onState("speaking");
++    source.onended = () => {
++      playing.delete(source);
++      if (playing.size === 0 && !closed) options.onState("listening");
++    };
++  }
++
++  function silence() {
++    for (const source of playing) source.stop();
++    playing.clear();
++    playhead = 0;
++  }
++
++  async function answer(call: FunctionCall) {
++    const tool = options.tools.find((entry) => entry.name === call.name);
++    let result: string;
++    try {
++      result = !tool
++        ? `There is no tool called ${call.name}.`
++        : relaying && !tool.duringUpdates
++          ? "Refused: only the operator can give the robot instructions."
++          : await tool.run(call.args);
++    } catch (error) {
++      result = `Failed: ${error instanceof Error ? error.message : String(error)}`;
++    }
++    // WHY: Live drops a call it cancelled after an interruption, so it must not get an answer.
++    if (cancelled.delete(call.id)) return;
++    send({
++      toolResponse: {
++        functionResponses: [
++          { id: call.id, name: call.name, response: { result } },
++        ],
++      },
++    });
++  }
++
++  function endUtterance() {
++    if (heard === "") return;
++    heard = "";
++    utterance += 1;
++  }
++
++  live.onopen = () =>
++    send(
++      setupMessage(options.session.model, options.instructions, options.tools),
++    );
++  live.onmessage = (event: MessageEvent<string | ArrayBuffer>) => {
++    const raw =
++      typeof event.data === "string"
++        ? event.data
++        : new TextDecoder().decode(event.data);
++    const message = readServerMessage(raw);
++    if (message.setupComplete) {
++      ready = true;
++      options.onState("listening");
++    }
++    if (message.heard) {
++      relaying = false;
++      heard += message.heard;
++      options.onHeard(heard.trim(), utterance);
++    }
++    if (message.modelTurn || message.calls.length > 0) endUtterance();
++    if (message.interrupted) silence();
++    for (const data of message.audio) play(data);
++    for (const id of message.cancelled) cancelled.add(id);
++    for (const call of message.calls) void answer(call);
++    if (message.turnComplete || message.interrupted) relaying = false;
++    if (message.turnComplete) endUtterance();
++    if (message.goAway) close("The voice session reached its time limit.");
++  };
++  live.onerror = () => close("Could not reach Gemini Live.");
++  live.onclose = (event) =>
++    close(event.code === 1000 ? "" : event.reason || "Voice disconnected.");
++  await capture.resume();
++  await playback.resume();
++
++  return {
++    tell: (text) => {
++      if (!ready) return;
++      relaying = true;
++      send({ realtimeInput: { text } });
++    },
++    close: () => close(),
++  };
++}
 diff --git a/examples/typescript/viewer/src/features/agent/operator-panel.tsx b/examples/typescript/viewer/src/features/agent/operator-panel.tsx
 new file mode 100644
-index 0000000..5d16e36
+index 0000000..6cee9c2
 --- /dev/null
 +++ b/examples/typescript/viewer/src/features/agent/operator-panel.tsx
-@@ -0,0 +1,520 @@
+@@ -0,0 +1,689 @@
 +// WHY: The operator's side of a run. A message during a run steers it, a message after a run
 +// starts a follow-up that knows the last one, and lessons kept between runs can be switched off.
 +// Each section is a `control-options` block, the same element the viewer uses for Run options.
@@ -1360,6 +1998,12 @@ index 0000000..5d16e36
 +} from "../../../shared/run-api.js";
 +import { agentApi } from "../../agent-api.js";
 +import { errorMessage } from "../../errors.js";
++import {
++  startConversation,
++  type VoiceConversation,
++  type VoiceState,
++  type VoiceTool,
++} from "./live-voice.js";
 +import type { useAgentRun } from "./use-agent-run.js";
 +
 +const LESSON_POLL_MILLISECONDS = 3000;
@@ -1370,6 +2014,19 @@ index 0000000..5d16e36
 +const LARGE_TEXT_ZOOM = 1.35;
 +const SPEAK_PREFERENCE = "rua.viewer.operator.speak";
 +const LARGE_TEXT_PREFERENCE = "rua.viewer.operator.large-text";
++const VOICE_STATE_LABELS: Record<VoiceState, string> = {
++  connecting: "Connecting",
++  listening: "Listening",
++  speaking: "Speaking",
++};
++const VOICE_INSTRUCTIONS = `You are the voice of a robot arm. The operator talks to you while the arm works.
++Pass each instruction to the robot with tell_robot, in the operator's own words, as one short instruction.
++If the operator says stop, halt, freeze or wait, call stop_robot at once.
++Call keep_advice only when the operator asks you to remember something for next time.
++Call robot_status when asked what the robot is doing.
++Act only on speech addressed to the robot. Ignore background talk.
++Messages that start with [Robot] are updates from the robot. Tell the operator in one short sentence and call no tool.
++Speak English, in one short sentence at a time. Never claim a move the robot has not reported.`;
 +
 +interface SpeechResult {
 +  results: ArrayLike<ArrayLike<{ transcript: string }>>;
@@ -1483,12 +2140,15 @@ index 0000000..5d16e36
 +export function OperatorPanel({
 +  agent,
 +  onStartRun,
++  onStartTask,
 +  onStopRun,
 +  useLessons,
 +  onUseLessonsChange,
 +}: {
 +  agent: ReturnType<typeof useAgentRun>;
 +  onStartRun: (request: RunRequest) => Promise<boolean>;
++  // INVARIANT: Starts a task from the run form's settings; returns why it could not, or null.
++  onStartTask: (task: string) => Promise<string | null>;
 +  onStopRun: () => Promise<void>;
 +  useLessons: boolean;
 +  onUseLessonsChange: (use: boolean) => void;
@@ -1508,6 +2168,28 @@ index 0000000..5d16e36
 +  const [largeText, setLargeText] = usePreference(LARGE_TEXT_PREFERENCE);
 +  const active = isRunActive(run);
 +  const reachable = agent.status === "reachable";
++  const [voiceState, setVoiceState] = useState<VoiceState | null>(null);
++  const voice = useRef<VoiceConversation | null>(null);
++  const stoppedUtterance = useRef(-1);
++  // INVARIANT: Voice callbacks outlive a render, so they read the latest props through this ref.
++  const latest = useRef({
++    run,
++    active,
++    useLessons,
++    onStartRun,
++    onStartTask,
++    onStopRun,
++  });
++  latest.current = {
++    run,
++    active,
++    useLessons,
++    onStartRun,
++    onStartTask,
++    onStopRun,
++  };
++
++  useEffect(() => () => voice.current?.close(), []);
 +
 +  // WHY: Lessons arrive when a run ends, so poll while the agent server is reachable.
 +  useEffect(() => {
@@ -1539,9 +2221,12 @@ index 0000000..5d16e36
 +    if (arrived.length === 0) return;
 +    for (const lesson of arrived) known.current.add(lesson.id);
 +    setFresh((previous) => new Set([...previous, ...arrived.map((l) => l.id)]));
-+    if (speakAloud)
-+      for (const lesson of arrived)
-+        if (lesson.by === "agent") speak(`Lesson learned. ${lesson.text}`);
++    for (const lesson of arrived) {
++      if (lesson.by !== "agent") continue;
++      if (voice.current)
++        voice.current.tell(`[Robot] Lesson learned: ${lesson.text}`);
++      else if (speakAloud) speak(`Lesson learned. ${lesson.text}`);
++    }
 +    const timer = setTimeout(
 +      () =>
 +        setFresh((previous) => {
@@ -1564,7 +2249,11 @@ index 0000000..5d16e36
 +    }
 +    if (spokenRun.current === run.id) return;
 +    spokenRun.current = run.id;
-+    if (speakAloud && run.phase.response) speak(run.phase.response);
++    if (voice.current)
++      voice.current.tell(
++        `[Robot] The run "${run.request.task}" ended: ${run.phase.outcome.kind}. ${run.phase.response ?? ""}`,
++      );
++    else if (speakAloud && run.phase.response) speak(run.phase.response);
 +  }, [run, speakAloud]);
 +  useEffect(() => {
 +    if (run && run.phase.state !== "ended" && spokenRun.current === null)
@@ -1580,30 +2269,131 @@ index 0000000..5d16e36
 +    }
 +  }
 +
++  // WHY: One path for typed and spoken messages: steer an active run, else follow up, else start.
++  async function deliver(text: string): Promise<string> {
++    const { run, active, useLessons, onStartRun, onStartTask, onStopRun } =
++      latest.current;
++    if (run === null) {
++      const problem = await onStartTask(text);
++      if (problem !== null) throw new Error(problem);
++      return "Started the task.";
++    }
++    if (active) {
++      // ROBOT-SAFETY: A spoken or typed stop takes the same path as the Stop button.
++      if (STOP_WORDS.test(text)) {
++        await onStopRun();
++        return "Stopped the run.";
++      }
++      await agentApi.say(baseUrl, run.id, text);
++      return "The arm paused and the robot is replanning with your message.";
++    }
++    const {
++      attachmentFilenames: _attachments,
++      followUpOf: _previous,
++      useLessons: _earlierChoice,
++      ...request
++    } = run.request;
++    const started = await onStartRun({
++      ...request,
++      task: text,
++      followUpOf: run.id,
++      ...(useLessons ? {} : { useLessons: false }),
++    });
++    if (!started) throw new Error("The follow-up run did not start.");
++    return "Started a follow-up run that knows the last one.";
++  }
++
 +  async function send(raw: string) {
 +    const text = raw.trim();
 +    if (!text || !run) return;
 +    setMessage("");
-+    await attempt(async () => {
-+      if (active) {
-+        // ROBOT-SAFETY: A spoken or typed stop takes the same path as the Stop button.
-+        if (STOP_WORDS.test(text)) await onStopRun();
-+        else await agentApi.say(baseUrl, run.id, text);
-+        return;
-+      }
-+      const {
-+        attachmentFilenames: _attachments,
-+        followUpOf: _previous,
-+        useLessons: _earlierChoice,
-+        ...request
-+      } = run.request;
-+      await onStartRun({
-+        ...request,
-+        task: text,
-+        followUpOf: run.id,
-+        ...(useLessons ? {} : { useLessons: false }),
++    await attempt(() => deliver(text));
++  }
++
++  const voiceTools: VoiceTool[] = [
++    {
++      name: "tell_robot",
++      description:
++        "Gives the robot an instruction. While it works this corrects it; otherwise it starts a task.",
++      parameters: ["instruction"],
++      run: ({ instruction }) => deliver(instruction?.trim() ?? ""),
++    },
++    {
++      name: "stop_robot",
++      duringUpdates: true,
++      description: "Stops the arm and ends the current run.",
++      parameters: [],
++      run: async () => {
++        if (!latest.current.active) return "Nothing is running.";
++        await latest.current.onStopRun();
++        return "Stopped the run.";
++      },
++    },
++    {
++      name: "keep_advice",
++      description: "Keeps one line of advice for every later run.",
++      parameters: ["advice"],
++      run: async ({ advice }) => {
++        setLessons(await agentApi.addLesson(baseUrl, advice?.trim() ?? ""));
++        return "Kept for later runs.";
++      },
++    },
++    {
++      name: "robot_status",
++      duringUpdates: true,
++      description: "Says what the robot is doing or how its last run ended.",
++      parameters: [],
++      run: async () => {
++        const { run } = latest.current;
++        if (run === null) return "No task has been given yet.";
++        if (run.phase.state !== "ended")
++          return `Working on "${run.request.task}" (${run.phase.state}).`;
++        return `Last task "${run.request.task}" ended: ${run.phase.outcome.kind}. ${run.phase.response ?? ""}`;
++      },
++    },
++  ];
++
++  // INVARIANT: Runs from the switch's click, which the browser needs for the microphone and audio.
++  async function setVoice(on: boolean) {
++    if (!on) {
++      voice.current?.close();
++      return;
++    }
++    if (voice.current) return;
++    setError("");
++    setVoiceState("connecting");
++    try {
++      const session = await agentApi.voiceSession(
++        baseUrl,
++        agent.browserKey("gemini"),
++      );
++      voice.current = await startConversation({
++        session,
++        instructions: VOICE_INSTRUCTIONS,
++        tools: voiceTools,
++        onState: setVoiceState,
++        onHeard: (heard, utterance) => {
++          // ROBOT-SAFETY: A spoken stop ends the run without waiting for the model to answer.
++          if (
++            latest.current.active &&
++            stoppedUtterance.current !== utterance &&
++            STOP_WORDS.test(heard)
++          ) {
++            stoppedUtterance.current = utterance;
++            void latest.current.onStopRun();
++          }
++        },
++        onClosed: (reason) => {
++          voice.current = null;
++          setVoiceState(null);
++          if (reason) setError(reason);
++        },
 +      });
-+    });
++    } catch (failure) {
++      voice.current = null;
++      setVoiceState(null);
++      setError(errorMessage(failure));
++    }
 +  }
 +
 +  function startListening() {
@@ -1679,7 +2469,7 @@ index 0000000..5d16e36
 +            <Button
 +              type="button"
 +              variant="outline"
-+              disabled={!run || !speechAvailable}
++              disabled={!run || !speechAvailable || voiceState !== null}
 +              aria-pressed={listening}
 +              onPointerDown={startListening}
 +              onPointerUp={() => recognizer.current?.stop()}
@@ -1698,6 +2488,23 @@ index 0000000..5d16e36
 +        </form>
 +        {error && <p role="alert">{error}</p>}
 +        <div className="grid gap-2">
++          <div className="flex items-center justify-between gap-3">
++            <span id="voice-label" className="flex items-center gap-2">
++              Hands-free voice
++              {voiceState && (
++                <Badge variant="outline">
++                  {VOICE_STATE_LABELS[voiceState]}
++                </Badge>
++              )}
++            </span>
++            <Switch
++              size="sm"
++              aria-labelledby="voice-label"
++              checked={voiceState !== null}
++              disabled={!reachable}
++              onCheckedChange={(on) => void setVoice(on)}
++            />
++          </div>
 +          <div className="flex items-center justify-between gap-3">
 +            <span id="speak-aloud-label">Speak lessons and replies aloud</span>
 +            <Switch
@@ -1946,6 +2753,127 @@ index f91549f..0f73961 100644
    run: null,
    setRun: () => {},
    browserKey: () => undefined,
+diff --git a/examples/typescript/viewer/tests/live-voice.test.ts b/examples/typescript/viewer/tests/live-voice.test.ts
+new file mode 100644
+index 0000000..f3ace90
+--- /dev/null
++++ b/examples/typescript/viewer/tests/live-voice.test.ts
+@@ -0,0 +1,115 @@
++import { expect, test } from "vitest";
++import {
++  base64ToSamples,
++  pcmToBase64,
++  readServerMessage,
++  setupMessage,
++} from "../src/features/agent/live-voice.js";
++
++const tools = [
++  {
++    name: "tell_robot",
++    description: "Gives the robot an instruction.",
++    parameters: ["instruction"],
++    run: async () => "",
++  },
++  {
++    name: "stop_robot",
++    description: "Stops the arm.",
++    parameters: [],
++    run: async () => "",
++  },
++];
++
++test("setup asks for audio, transcribes the operator and declares the tools", () => {
++  expect(setupMessage("gemini-3.8-live", "Be brief.", tools)).toEqual({
++    setup: {
++      model: "models/gemini-3.8-live",
++      generationConfig: {
++        responseModalities: ["AUDIO"],
++        speechConfig: {
++          voiceConfig: { prebuiltVoiceConfig: { voiceName: "Kore" } },
++        },
++      },
++      systemInstruction: { parts: [{ text: "Be brief." }] },
++      tools: [
++        {
++          functionDeclarations: [
++            {
++              name: "tell_robot",
++              description: "Gives the robot an instruction.",
++              parameters: {
++                type: "OBJECT",
++                properties: { instruction: { type: "STRING" } },
++                required: ["instruction"],
++              },
++            },
++            { name: "stop_robot", description: "Stops the arm." },
++          ],
++        },
++      ],
++      inputAudioTranscription: {},
++    },
++  });
++});
++
++test("server messages are reduced to what the panel acts on", () => {
++  expect(readServerMessage('{"setupComplete":{}}').setupComplete).toBe(true);
++  const call = readServerMessage(
++    JSON.stringify({
++      toolCall: {
++        functionCalls: [
++          {
++            id: "call_1",
++            name: "tell_robot",
++            args: { instruction: "pick up the red cube" },
++          },
++          { name: "missing id" },
++        ],
++      },
++    }),
++  );
++  expect(call.calls).toEqual([
++    {
++      id: "call_1",
++      name: "tell_robot",
++      args: { instruction: "pick up the red cube" },
++    },
++  ]);
++  const turn = readServerMessage(
++    JSON.stringify({
++      serverContent: {
++        modelTurn: {
++          parts: [
++            { inlineData: { mimeType: "audio/pcm;rate=24000", data: "AAA=" } },
++          ],
++        },
++        inputTranscription: { text: " stop" },
++        interrupted: true,
++        turnComplete: true,
++      },
++    }),
++  );
++  expect(turn).toMatchObject({
++    audio: ["AAA="],
++    heard: " stop",
++    modelTurn: true,
++    interrupted: true,
++    turnComplete: true,
++  });
++  expect(
++    readServerMessage('{"toolCallCancellation":{"ids":["call_1"]}}').cancelled,
++  ).toEqual(["call_1"]);
++  expect(readServerMessage('{"goAway":{"timeLeft":"5s"}}').goAway).toBe(true);
++  expect(readServerMessage('{"usageMetadata":{}}')).toMatchObject({
++    audio: [],
++    calls: [],
++    modelTurn: false,
++  });
++});
++
++test("PCM survives the round trip through base64", () => {
++  const pcm = Int16Array.from([0, 16384, -32768, 32767]);
++  const samples = base64ToSamples(pcmToBase64(pcm.buffer));
++  expect(Array.from(samples)).toEqual([0, 0.5, -1, 32767 / 32768]);
++});
 diff --git a/examples/typescript/viewer/tests/task-thread.test.ts b/examples/typescript/viewer/tests/task-thread.test.ts
 new file mode 100644
 index 0000000..b113153
