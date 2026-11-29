@@ -1,0 +1,7 @@
+# Made by setup.sh / at runtime
+rua/
+.loops/
+.env
+rua_eval/.venv/
+rua_eval/run/
+rua_eval/.pytest_cache/

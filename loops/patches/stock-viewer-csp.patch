@@ -1,0 +1,13 @@
+diff --git a/examples/typescript/viewer/web/index.html b/examples/typescript/viewer/web/index.html
+index 755238f..803f96b 100644
+--- a/examples/typescript/viewer/web/index.html
++++ b/examples/typescript/viewer/web/index.html
+@@ -6,7 +6,7 @@
+     <link rel="icon" type="image/svg+xml" href="./hebbian-logo.svg" />
+     <meta
+       http-equiv="Content-Security-Policy"
+-      content="default-src 'self'; connect-src 'self' http: https: ws: wss:; media-src 'self' blob: mediastream: http: https:; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'"
++      content="default-src 'self'; connect-src 'self' http: https: ws: wss:; media-src 'self' blob: mediastream: http: https:; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'"
+     />
+     <title>Hebbian RUA</title>
+   </head>
