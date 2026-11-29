@@ -1338,7 +1338,7 @@ index f6ee017..c6f5e0a 100644
        {!settingsLocked &&
 diff --git a/examples/typescript/viewer/src/features/agent/operator-panel.tsx b/examples/typescript/viewer/src/features/agent/operator-panel.tsx
 new file mode 100644
-index 0000000..178c64d
+index 0000000..5d16e36
 --- /dev/null
 +++ b/examples/typescript/viewer/src/features/agent/operator-panel.tsx
 @@ -0,0 +1,520 @@
@@ -1645,14 +1645,14 @@ index 0000000..178c64d
 +
 +  return (
 +    <section
-+      className="grid gap-3"
++      className="mt-3 grid gap-3"
 +      aria-label="Operator"
 +      style={largeText ? { zoom: LARGE_TEXT_ZOOM } : undefined}
 +    >
 +      <details className="control-options" open>
 +        <summary>Talk to the robot</summary>
 +        <div className="flex items-center justify-between gap-2">
-+          <p>{hint}</p>
++          <p className="text-xs">{hint}</p>
 +          <Badge variant="outline" className="shrink-0">
 +            {runState}
 +          </Badge>
@@ -1731,7 +1731,7 @@ index 0000000..178c64d
 +          />
 +        </div>
 +        {lessons.length === 0 ? (
-+          <p>
++          <p className="text-xs">
 +            None yet. The agent writes them when it finishes a task, and you can
 +            add your own below.
 +          </p>
@@ -1810,7 +1810,7 @@ index 0000000..178c64d
 +      <details className="control-options" open>
 +        <summary>Runs compared</summary>
 +        {history.length === 0 ? (
-+          <p>No runs yet.</p>
++          <p className="text-xs">No runs yet.</p>
 +        ) : (
 +          <>
 +            {withLessons !== null && withoutLessons !== null ? (

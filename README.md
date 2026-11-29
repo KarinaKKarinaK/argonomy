@@ -12,7 +12,7 @@ Built at the Hebbian x Gemini Robotics and Physical AI Hackathon 2026, Singapore
 </tr>
 </table>
 
-Both pictures were taken on 29 November 2026. The left one has our own arm connected with its motors off. The right one is on RUA's stand-in arm and shows the lower part of the panel. The two lessons were typed in as operator advice for the picture, and no agent run had been done yet. The new blocks use the same element and styles as RUA's own "Run options". Full window: [before](docs/img/before-viewer.jpg), [after](docs/img/after-viewer.jpg).
+Both pictures were taken on 29 November 2026. The left one has our own arm connected with its motors off. The right one is on RUA's stand-in arm and shows the part of the panel below the model pickers. The two lessons were typed in as operator advice for the picture, and no agent run had been done yet. The new blocks use the same element and styles as RUA's own "Run options". Full window: [before](docs/img/before-viewer.jpg), [after](docs/img/after-viewer.jpg).
 
 ## Contents
 - [The problem](#the-problem)
