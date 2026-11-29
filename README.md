@@ -18,6 +18,48 @@ RUA's example viewer says these are out of its scope: "Multi-turn user prompting
 
 Why this should make runs faster and more accurate with no training, what to measure, and the demo tasks: [docs/WHY.md](docs/WHY.md).
 
+## Before and after
+The same RUA viewer, on the same arm, without and with our patch.
+
+<table>
+<tr><th>Before: RUA 0.1.11 as shipped</th><th>After: with Argonomy</th></tr>
+<tr>
+<td valign="top"><img src="docs/img/before-panel.jpg" alt="RUA's task panel as shipped: a task box and the line Each task starts a new run; history is not carried over" width="360"></td>
+<td valign="top"><img src="docs/img/after-panel.png" alt="The task panel with Argonomy: Talk to the robot, Hold to talk, Lessons kept between runs with switches, an advice box and Runs compared" width="360"></td>
+</tr>
+</table>
+
+Both pictures were taken on 29 November 2026 with our own arm connected and its motors off. The two lessons in the right-hand picture were typed in as operator advice for the picture. No agent run had been done yet, which is why "Runs compared" is empty. Full window: [before](docs/img/before-viewer.jpg), [after](docs/img/after-viewer.jpg).
+
+| | Before | After |
+|---|--------|-------|
+| What a new run knows | Nothing. "Each task starts a new run; history is not carried over." | Every lesson that is switched on, sent once at the start |
+| When a run goes wrong | Stop it and start again | Say or type a correction. The arm stops, the stale command is dropped, the run carries on. |
+| Asking for the next thing | Type a full new task from scratch | "Now put it back". The new run is told the last task and how it ended. |
+| How the operator talks to it | A task box, before the run only | A message box and hold to talk, during and after a run |
+| What a finished run leaves behind | A log | Up to five lessons, kept in a file you own |
+| Fixing a bad habit | Rewrite the task text by hand each time | Type one line of advice. It stays until you switch it off. |
+| Knowing if memory helps | No way to tell | One switch runs with no lessons. Each run records turns, time, lessons used and messages. |
+| Trusting a lesson | Not applicable | Each lesson shows the runs it was part of and how many completed |
+| Tokens spent on memory | Not applicable | Lessons are sent once per run, not on every turn |
+
+The right-hand column is code that passes tests with a scripted model. What it does with a real model on a real arm is still to be measured: see "What is real, what is simulated".
+
+## From lessons to robot skills
+Coding agents have skills: small files, each with a name, a line saying when to use it, and instructions, loaded only when the task calls for one. A robot agent can have the same thing, and the pieces we built are what it needs.
+
+| A skill needs | What we built | What is left to build |
+|---------------|---------------|-----------------------|
+| Somewhere to keep what was learned, outside the model | `lessons.json`, plain text, owned by the user | Group lessons into one file per job |
+| A way to load it into a run | Lessons go into the system prompt at the start | Load only the skill that matches the task |
+| A way to write it without a programmer | The agent reports lessons in `finish`. The operator adds advice in one line. | |
+| A way to correct it | Messages during a run. Corrections are turned into lessons. | |
+| A way to know if it works | A track record per lesson, and the lessons-off comparison | A track record per skill |
+| The steps themselves, not only advice | `finish` asks for what worked with its numbers, so a later run can batch its moves | Save the working action sequence as a program. RUA can already compile, export and import one. |
+| Sharing | The file can be copied to another machine | Import a skill on another arm. RUA recompiles a saved program on import. |
+
+So a robot skill on RUA would be a folder: a card (name, when to use it), the lessons, and the compiled action sequence that worked. RUA already has the compiler and the import. What it lacks is the part that writes, keeps, corrects and measures them, and that is what this patch adds.
+
 ## Run it
 Needs git, Node 22.22 or newer, pnpm and [uv](https://docs.astral.sh/uv/).
 
