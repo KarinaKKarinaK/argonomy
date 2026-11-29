@@ -40,11 +40,11 @@ RUA's example viewer states its own limits: "Multi-turn user prompting, steering
 | **Steering in flight** | Say or type a correction while the arm moves. The arm stops, the command the model had already chosen is refused, and the run carries on with your message in front of the model. |
 | **Follow-up** | After a run, say "now put it back". The new run is told the earlier task and how it ended. |
 | **Operator control** | Every lesson is readable, has its own switch and a track record of the runs it was in. One switch turns all lessons off. You can add your own advice in one line. |
-| **Measurement** | Every run records turns, seconds, tokens, lessons used and corrections. A full-width Runs compared panel charts turns, seconds and input tokens with lessons against without, turns run by run, and a timeline of runs with operator messages marked. |
+| **Measurement** | Every run records turns, seconds, tokens, lessons used and corrections. A Runs compared panel under the scene charts turns, seconds and input tokens with lessons against without, turns run by run, and a timeline of runs with operator messages marked. |
 | **Lessons stay short** | An agent lesson that mostly repeats a kept one is not stored again. A run is given at most 8: operator advice first, then the most proven. |
 | **Voice** | Hold to talk for input. Optionally, lessons and replies are read aloud. |
 
-The panel uses the viewer's own blocks, fonts and components. Nothing in RUA's interface is removed. Two things of RUA's own are changed: the line "Each task starts a new run; history is not carried over" now says that lessons are, the Provider and Model pickers lose a small inset so they line up with the blocks below, and a Runs compared panel is added above Joint telemetry.
+The panel uses the viewer's own blocks, fonts and components. Nothing in RUA's interface is removed. Two things of RUA's own are changed: the line "Each task starts a new run; history is not carried over" now says that lessons are, the Provider and Model pickers lose a small inset so they line up with the blocks below, and a Runs compared panel is added under the scene.
 
 ## Results
 Measured on 29 November 2026, 15:05 to 15:38 SGT, through the patched viewer with `gemini-4-neon` at low reasoning effort. The arm was **RUA's no-physics stand-in with no camera**, so these show the software path working with a real model. They say nothing yet about a physical arm.

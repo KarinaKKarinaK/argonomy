@@ -1351,7 +1351,7 @@ index ecd4067..ef163e9 100644
 +  };
 +}
 diff --git a/examples/typescript/viewer/src/app/workspace.tsx b/examples/typescript/viewer/src/app/workspace.tsx
-index 3941de4..a0f2441 100644
+index 3941de4..042cef9 100644
 --- a/examples/typescript/viewer/src/app/workspace.tsx
 +++ b/examples/typescript/viewer/src/app/workspace.tsx
 @@ -15,6 +15,7 @@ import { Card } from "@/components/ui/card.js";
@@ -1362,14 +1362,14 @@ index 3941de4..a0f2441 100644
  import { useAgentRun } from "../features/agent/use-agent-run.js";
  import {
    type CameraRoomState,
-@@ -650,6 +651,7 @@ export function WorkspaceApp({
-             {renderAdditionalControls?.(run)}
-           </Card>
-         </div>
-+        <RunsCompared agent={agent} />
-         <details
-           className="telemetry-panel"
-           onToggle={(event) => setTelemetryOpen(event.currentTarget.open)}
+@@ -539,6 +540,7 @@ export function WorkspaceApp({
+               onTargetDrag={setDragging}
+               onProjectionValidityChange={onProjectionValidityChange}
+             />
++            <RunsCompared agent={agent} />
+           </div>
+           <Card
+             role="complementary"
 diff --git a/examples/typescript/viewer/src/features/agent/agent-control.tsx b/examples/typescript/viewer/src/features/agent/agent-control.tsx
 index f6ee017..682c013 100644
 --- a/examples/typescript/viewer/src/features/agent/agent-control.tsx
