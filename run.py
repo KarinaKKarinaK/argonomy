@@ -1,6 +1,6 @@
-"""Start Argonomy.   python run.py            fake robot, fake brain, panel on http://127.0.0.1:8800
-                      python run.py --real     the arm, the camera and Gemini (once those seats are written)
-                      python run.py --brain real   one real part, the rest fake
+"""Start Argonomy.   python3 run.py           fake robot, fake brain, panel on http://127.0.0.1:8800
+                      python3 run.py --real     the arm, the camera and Gemini (once those seats are written)
+                      python3 run.py --brain real   one real part, the rest fake
 """
 import argparse
 

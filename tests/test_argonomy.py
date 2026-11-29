@@ -1,4 +1,4 @@
-"""Run with:  python tests/test_argonomy.py     No keys, no arm, no network."""
+"""Run with:  python3 tests/test_argonomy.py     No keys, no arm, no network."""
 import math
 import sys
 import tempfile

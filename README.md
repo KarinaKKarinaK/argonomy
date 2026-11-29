@@ -10,14 +10,14 @@ Status: scaffold. The loop, the memory and the panel run on a fake robot. The ar
 Needs Python 3.10 or newer. No packages to install for the fake robot.
 
 ```sh
-python tests/test_argonomy.py     # 9 checks, no keys, no arm
-python run.py                     # then open http://127.0.0.1:8800
+python3 tests/test_argonomy.py     # 9 checks, no keys, no arm
+python3 run.py                     # then open http://127.0.0.1:8800
 ```
 In the panel: press Run, read the lessons, press Run again. Type "go left" during a run, or "now put it back" after one.
 
 ```sh
-python run.py --brain real        # one real part, the rest fake
-python run.py --real              # arm, camera and Gemini
+python3 run.py --brain real        # one real part, the rest fake
+python3 run.py --real              # arm, camera and Gemini
 ```
 
 ## Layout
