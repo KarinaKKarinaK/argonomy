@@ -7,7 +7,8 @@ Set up on 29 November 2026. This page records what was done so nobody has to wor
 | USB controller serial | `5C93149043` |
 | Role | Follower |
 | Gripper | Soft gripper with wrist camera (`soft-gripper-camera` in the RUA tools) |
-| Motor supply voltage read from the motors | About 7.4 V |
+| Motors | The 7.4 V version of the STS3215. Each reports a factory maximum input of 8.0 V. |
+| Motor supply voltage read from the motors | 7.3 to 7.4 V at rest |
 | Motor numbers, base to gripper | 1 shoulder pan, 2 shoulder lift, 3 elbow, 4 wrist flex, 5 wrist roll, 6 gripper |
 | In Hebbian's shared arm registry | No. It is our own arm, so its settings live in this repo. |
 | Calibrated with | `rua so101 setup` from hebbian-rua 0.1.11 |
@@ -17,8 +18,15 @@ Set up on 29 November 2026. This page records what was done so nobody has to wor
 
 Start a station that uses them:
 ```sh
-uvx --from hebbian-rua==0.1.11 rua serve --so101-config-directory "$(pwd)/arm-configs"
+scripts/station_7v4.sh --local-only-no-remote-cameras
 ```
+Drop `--local-only-no-remote-cameras` once LiveKit is signed in (`lk cloud auth`).
+
+Why a script and not plain `rua serve`: RUA 0.1.11 expects 12 V motors and accepts 10 to 13 V. With our 7.4 V motors it stops at startup with "Supply voltage out of range". `arm-configs/profiles-7v4/` is a copy of RUA's profiles with one change: the window is 6.0 to 8.0 V. The script puts that copy beside RUA's robot model files, where the station expects them, and starts the station with it.
+
+This changes a protective limit to match our hardware. Hebbian has not validated RUA on 7.4 V motors as far as we know. They are weaker than the 12 V ones, so expect load trips sooner and keep speeds low. The 6.0 V floor is a chosen value, not a measured sag under load.
+
+First start on 29 Nov 2026: station responding, arm `disabled`, no fault, joint readings matching the calibration pose.
 
 Check the arm is recognised, without moving it:
 ```sh
@@ -39,6 +47,7 @@ Then copy nothing: the tool writes straight into `arm-configs/`. Commit the chan
 | The calibration tool said "motor 1: Operation timed out", then "Parsing error" | All six motors were still on the factory number 1, so they all answered at once and the replies collided | Give each motor its own number, one at a time |
 | The laptop could not see the board at all | The USB cable to the control board was not connected. Only the wrist camera's cable was. | The arm has two USB cables: one for the camera, one for the control board |
 | No motor answered at all | Motor power or the cable from the board to the base motor was out | Reconnect both |
+| The station said "Supply voltage out of range: 7.4" and the arm showed "No feedback from the arm yet" | RUA's profile is for 12 V motors | `scripts/station_7v4.sh` |
 
 How we knew it was shared numbers: with the whole arm connected, only number 1 answered and almost every reply was garbled. With only the base motor connected, every reply was clean.
 

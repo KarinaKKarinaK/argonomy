@@ -1,0 +1,26 @@
+# Stock SO-101 arm using the Feetech serial bus.
+extends = "so101-common"
+name = "so101"
+driver = "feetech"
+
+[feetech]
+ports = { arm = "/dev/so101-arm" }
+calibration_ids = { arm = "arm" }
+motor_ids = [1, 2, 3, 4, 5]
+passive_motor_ids = []
+gripper_motor_id = 6
+# The Feetech STS3215 datasheet cuts torque output above 70 C and rates operation to
+# 60 C; 65 C is this profile's trip point between them.
+max_temperature_celsius = 65
+# CHANGED from RUA 0.1.11 for our arm 5C93149043, which has the 7.4 V version of the STS3215.
+# RUA ships 10.0 to 13.0 V here for the 12 V version. Each of our motors reports a factory
+# maximum input of 8.0 V and reads 7.3 to 7.4 V at rest (measured 2026-11-29).
+# The 6.0 V floor is a chosen brownout limit, not a measured sag under load.
+# Everything else in this folder is an unchanged copy of RUA's profiles.
+min_voltage_volts = 6.0
+max_voltage_volts = 8.0
+# Per-arm values, not shared defaults: the LeRobot calibration pose maps
+# to these joint angles, and positive steps turn the URDF joint positively.
+# Verify each arm's signs and offsets with torque off before enabling it.
+joint_signs = [1, 1, 1, 1, 1]
+joint_offsets_radians = [0.0, 0.0, 0.0, 0.0, 0.0]
