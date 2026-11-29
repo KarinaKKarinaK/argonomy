@@ -33,3 +33,6 @@ outputs/
 data/
 *.safetensors
 .DS_Store
+
+# RUA checkout made by scripts/setup_rua.sh
+rua-checkout/

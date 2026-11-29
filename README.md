@@ -2,53 +2,69 @@
 
 Our entry for the Hebbian x Gemini Robotics and Physical AI Hackathon 2026 (Singapore, 29 November 2026).
 
-Argonomy gives a robot agent built on Hebbian RUA three things: memory between runs, steering while it moves, and follow-up requests. You talk to it, and it gets better at the job.
+Argonomy adds three things to a robot agent built on [Hebbian RUA](https://github.com/Hebbian-Robotics/rua): memory between runs, steering while it moves, and follow-up requests. You talk to the robot, and it gets better at the job.
 
-Status: scaffold. The loop, the memory and the panel run on a fake robot. The arm, the camera and Gemini are not connected yet.
+RUA's example viewer says these are out of its scope: "Multi-turn user prompting, steering an active run with additional instructions, and memory between runs". We built them into that viewer and its agent loop.
+
+## What it does
+| Addition | How it works |
+|----------|--------------|
+| Memory between runs | When the agent finishes, it can report up to five lessons. They are kept in `lessons.json` beside the run history and shown at the top of every observation in later runs. Each lesson can be switched off. You can add your own advice. |
+| Steering in flight | A message to an active run stops the arm, discards the command the model was about to run, and shows the model the message. Saying or typing "stop" takes RUA's existing stop path. |
+| Follow-up | A message after a run starts a new run that is told the earlier task and how it ended. |
+| Voice | A hold-to-talk button turns speech into text in the browser. It goes down the same path as typing. |
 
 ## Run it
-Needs Python 3.10 or newer. No packages to install for the fake robot.
+Needs git, Node 22.22 or newer, pnpm and [uv](https://docs.astral.sh/uv/).
 
 ```sh
-python3 tests/test_argonomy.py     # 9 checks, no keys, no arm
-python3 run.py                     # then open http://127.0.0.1:8800
+scripts/setup_rua.sh
 ```
-In the panel: press Run, read the lessons, press Run again. Type "go left" during a run, or "now put it back" after one.
+This clones RUA v0.1.11 into `rua-checkout/`, applies `rua/argonomy.patch`, and builds the viewer. It then prints the two commands to start the station and the viewer. Open http://127.0.0.1:8793/viewer/ and scroll the right panel to "Talk to the robot".
 
+A model key (Gemini) goes into the viewer's Settings. Setting up a real arm and cameras is covered by Hebbian's [getting-started guide](https://github.com/Hebbian-Robotics/rua/blob/v0.1.11/docs/getting-started.md).
+
+If `pnpm install` fails with "Failed to switch pnpm", the pinned pnpm did not finish installing itself. Run `node install.js` inside `~/Library/pnpm/.tools/pnpm/12.16.1/node_modules/pnpm` and try again.
+
+## Tests
 ```sh
-python3 run.py --brain real        # one real part, the rest fake
-python3 run.py --real              # arm, camera and Gemini
+cd rua-checkout && pnpm test:viewer
 ```
+Last run on 29 Nov 2026: 217 passed. That is RUA's own 207 tests plus 10 of ours, in `examples/typescript/agent/tests/operator-memory.test.ts` and `examples/typescript/viewer/server/tests/lessons.test.ts`. They use a scripted model and a scripted station. No key, no arm.
 
-## Layout
-| File | What it holds |
-|------|---------------|
-| `argonomy/robot.py` | The arm. `FakeRobot` works now. `RuaRobot` is the real arm through RUA. |
-| `argonomy/eyes.py` | The camera and the score after a run |
-| `argonomy/brain.py` | Every model call. `FakeBrain` works now. `GeminiBrain` is Gemini 4. |
-| `argonomy/loop.py` | Recall, act and listen, judge, learn. Memory on disk. |
-| `argonomy/server.py`, `web/panel.html` | The panel: job box, mic, clock, score, lessons |
-| `tests/test_argonomy.py` | The checks |
+## What the patch changes
+All paths are under `examples/typescript/` in RUA.
 
-Each file starts with the few functions the rest of the code calls. Keep those shapes and the parts fit together.
+| File | Change |
+|------|--------|
+| `agent/src/tools.ts` | `finish` takes optional `lessons`. `TaskMemory` carries lessons, the previous run and operator messages into every observation. New `OperatorChannel`. |
+| `agent/src/loop.ts` | An operator message stops the arm and forces a fresh observation. Stale commands are refused. Lessons are returned when the run ends. |
+| `agent/src/execution.ts`, `run.ts`, `index.ts` | Carry lessons and the operator channel through |
+| `viewer/server/src/lessons.ts` | New. Lessons in memory or in a JSON file. |
+| `viewer/server/src/run-manager.ts` | Loads active lessons into a run, stores new ones, `say()` for steering, `followUpOf` |
+| `viewer/server/src/server.ts` | `GET` and `POST /api/lessons`, `POST /api/lessons/:id`, `POST /api/runs/:id/messages` |
+| `viewer/shared/run-api.ts` | Schemas for the above |
+| `viewer/src/features/agent/operator-panel.tsx` | New. Message box, hold to talk, lessons list with switches. |
+| `viewer/src/features/agent/agent-control.tsx`, `use-agent-run.ts`, `agent-api.ts` | Wire the panel in |
+
+## What is real, what is simulated
+| Part | Status on 29 Nov 2026, 12:00 SGT |
+|------|-----------------------------------|
+| Lessons, steering, follow-up in RUA's agent and viewer server | Real code. Tested with a scripted model and station. |
+| Operator panel in the viewer | Real. Opened in a browser, a lesson added from the page. |
+| Hold to talk | Written. Not yet tried with a microphone. |
+| A run with Gemini | Not yet done |
+| A run on a real SO-101 with cameras | Not yet done. So far only RUA's no-physics stand-in arm. |
+
+## Also in this repo
+`argonomy/`, `run.py`, `web/` and `tests/test_argonomy.py` are an earlier Python prototype of the same behaviour on a fake table. Run `python3 tests/test_argonomy.py` and `python3 run.py`. It is kept as a reference and is not part of the demo.
 
 ## Stack
 | Piece | Use |
 |-------|-----|
 | SO-101 arm | The robot |
-| [Hebbian RUA](https://github.com/Hebbian-Robotics/rua) | Robot tools the model calls, with checks before each move |
-| Gemini 4 | Planning, lessons, changes of plan |
-
-Setup for RUA is in [docs/SETUP.md](docs/SETUP.md).
-
-## What is real, what is simulated
-| Part | Status |
-|------|--------|
-| Loop, memory, steering, follow-up | Real code, tested on a fake table |
-| Panel | Real, shows only events from the loop |
-| Arm through RUA | Not written yet |
-| Camera and score | Not written yet |
-| Gemini | Not written yet. Rules stand in for it. |
+| Hebbian RUA v0.1.11 | Station, robot tools, viewer and agent loop that we extend |
+| Gemini 4 | The model that drives the agent |
 
 ## License
-MIT. See [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE). RUA is MIT licensed by Hebbian Robotics.
