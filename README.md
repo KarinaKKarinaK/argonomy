@@ -174,5 +174,12 @@ All paths are under `examples/typescript/` in RUA.
 | Hebbian RUA v0.1.11 | Station, robot tools, viewer and agent loop that we extend |
 | Gemini 4 | The model that drives the agent |
 
+## Next steps
+Where to take it after the hackathon. None of this is built yet.
+
+- Group lessons into named skills, one per job, loaded only when relevant.
+- Save the working action sequence as a program, which RUA can already compile and move between arms.
+- Send the patch to Hebbian as a pull request.
+
 ## License
 MIT. See [LICENSE](LICENSE). RUA is MIT licensed by Hebbian Robotics.
