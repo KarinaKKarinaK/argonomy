@@ -1,8 +1,8 @@
 <h1 align="center">Argonomy</h1>
 
 <p align="center">
-  <b>Memory, steering and follow-up for robot agents on Hebbian RUA.</b><br>
-  You talk to the robot, and it gets better at the job.
+  <b>In-context learning and on-the-spot composition for robot agents on Hebbian RUA.</b><br>
+  No teleoperation and no training. You tell the robot once, and it keeps it.
 </p>
 
 <p align="center">
@@ -32,6 +32,11 @@
 </table>
 
 RUA's example viewer states its own limits: "Multi-turn user prompting, steering an active run with additional instructions, and memory between runs are outside the example's scope." Argonomy adds all three to RUA's viewer and agent loop, as one patch. Built at the Hebbian x Gemini Robotics and Physical AI Hackathon, Singapore, 29 November 2026.
+
+## The two ideas
+**1. In-context learning instead of teleoperation.** A VLA policy learns a task from teleoperated demonstrations: a person drives the robot by hand, many times, for each task. An RUA agent needs none of that, because Gemini 4 plans through RUA's tools. What it lacked was a way to keep what it learns: RUA's example viewer starts every run with a fresh conversation. Argonomy lets the operator correct the robot in plain words, during a run or after it, and keeps the lesson for every later run. Nothing is trained.
+
+**2. Composition on the spot.** A lesson is a sentence, not a set of weights tied to one robot's action representation. Every agent run reads the same lessons, whichever arm it drives through RUA, and RUA itself can run one action sequence across several arms so they move together. So a second arm can be added without retraining anything. We have measured the first idea on one simulated arm; sharing lessons across two physical arms is built on the same path but has not been run yet.
 
 ## What it adds
 | Capability | What happens |
