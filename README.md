@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  RUA 0.1.11 &nbsp;·&nbsp; Gemini 4 &nbsp;·&nbsp; SO-101 &nbsp;·&nbsp; 227 tests &nbsp;·&nbsp; MIT
+  RUA 0.1.11 &nbsp;·&nbsp; Gemini 4 &nbsp;·&nbsp; SO-101 &nbsp;·&nbsp; 228 tests &nbsp;·&nbsp; MIT
 </p>
 
 <p align="center">
@@ -36,7 +36,7 @@ RUA's example viewer states its own limits: "Multi-turn user prompting, steering
 | **Operator control** | Every lesson is readable, has its own switch and a track record of the runs it was in. One switch turns all lessons off. You can add your own advice in one line. |
 | **Measurement** | Every run records turns, seconds, lessons used and corrections. The panel draws turns with lessons against without. |
 | **Voice** | Hold to talk for input. Optionally, lessons and replies are read aloud. |
-| **Hands-free voice with Gemini Live** | One switch starts a spoken conversation. Give a task, correct a run or say stop without touching the screen, and hear the robot answer. Live calls the panel's own actions as tools (tell the robot, stop, keep advice, status), so it never moves the arm itself. A spoken "stop" is also matched in the browser, and a robot update Live is passing on can never start or redirect a run. |
+| **Hands-free voice with Gemini Live** | Press "Talk hands-free" and talk to the robot like a coworker, from the very first task. It greets you, asks when a request is vague, answers questions such as "what are you doing?" while it works, takes corrections mid-run, and stops when you say stop. Questions and small talk get an answer, not an action. Live calls the panel's own actions as tools (tell the robot, stop, keep advice, status), so it never moves the arm itself. A spoken "stop" is also matched in the browser, and a robot update Live is passing on can never start or redirect a run. |
 
 The panel uses the viewer's own blocks, fonts and components. Nothing in RUA's interface is removed. One line of its text is changed: "Each task starts a new run; history is not carried over" now says that lessons are.
 
@@ -80,7 +80,7 @@ scripts/setup_rua.sh          # clones RUA 0.1.11, applies rua/argonomy.patch, b
 | Station, no arm | `uvx --from hebbian-rua==0.1.11 rua serve --profile so101-sim-only-no-real-arm --no-physics-stand-in --local-only-no-remote-cameras --no-recording` |
 | Viewer | `cd rua-checkout && pnpm start:viewer`, then open http://127.0.0.1:8793/viewer/ |
 | Model key | Paste a Gemini key in the viewer's Settings, or put `GEMINI_API_KEY=` in `rua-checkout/.env`. Hands-free voice uses the same key. |
-| Hands-free voice | Turn on "Hands-free voice" under "Talk to the robot" and allow the microphone. It uses `gemini-3.8-live`; set `GEMINI_LIVE_MODEL` to use another. |
+| Hands-free voice | Press "Talk hands-free" under "Talk to the robot" and allow the microphone. Typing or holding to talk also starts the first task. It uses `gemini-3.8-live`; set `GEMINI_LIVE_MODEL` to use another. |
 
 Scroll the right panel to "Talk to the robot". If `pnpm install` fails with "Failed to switch pnpm", run `node install.js` inside `~/Library/pnpm/.tools/pnpm/12.16.1/node_modules/pnpm` and try again.
 
@@ -135,7 +135,7 @@ sequenceDiagram
 | `POST /api/voice/session` | Returns a single-use Gemini Live token, so the browser never holds the viewer's key |
 
 ### Files the patch touches
-All paths are under `examples/typescript/` in RUA. 25 files, 2,307 lines added, 27 removed, no new dependencies.
+All paths are under `examples/typescript/` in RUA. 25 files, 2,381 lines added, 27 removed, no new dependencies.
 
 | File | Change |
 |------|--------|
@@ -153,14 +153,14 @@ All paths are under `examples/typescript/` in RUA. 25 files, 2,307 lines added, 
 | `viewer/server/src/voice-token.ts` | New. Mints a single-use Gemini Live token, valid 30 minutes, with the viewer's key or the one saved in Settings |
 | `viewer/src/features/agent/live-voice.ts` | New. The Live conversation: microphone in, voice out, tool calls answered, interruptions handled |
 | `viewer/public/pcm-capture.js` | New. Turns microphone audio into 16-bit PCM for Live |
-| `viewer/src/features/agent/operator-panel.tsx` | Also: the "Hands-free voice" switch, and one path for typed and spoken messages |
+| `viewer/src/features/agent/operator-panel.tsx` | Also: the "Talk hands-free" button, silent progress notes to Live, and one path for typed and spoken messages that also starts the first task |
 | `viewer/server/src/server.ts`, `main.ts` | Also: `POST /api/voice/session` |
 
 ## Tests
 ```sh
 cd rua-checkout && pnpm test:viewer
 ```
-227 tests: RUA's own 207 plus 20 of ours. They use a scripted model and a scripted station, so they need no key and no arm. On 29 Nov 2026, 15:30 SGT, all 20 of ours passed and 225 of 227 overall. Two of RUA's own tests in `typescript-client/tests/station-connection.test.ts` time out at 5 s on our machine, in a plain terminal too. The patch does not touch that client or those tests, they passed earlier the same day, and we have not found the cause.
+228 tests: RUA's own 207 plus 21 of ours. They use a scripted model and a scripted station, so they need no key and no arm. On 29 Nov 2026, 15:30 SGT, all 21 of ours passed and 226 of 228 overall. Two of RUA's own tests in `typescript-client/tests/station-connection.test.ts` time out at 5 s on our machine, in a plain terminal too. The patch does not touch that client or those tests, they passed earlier the same day, and we have not found the cause.
 
 | Our tests cover | File |
 |-----------------|------|
@@ -181,6 +181,7 @@ cd rua-checkout && pnpm test:viewer
 | The Live setup asks for audio, transcribes the operator and declares the tools | `live-voice.test.ts` |
 | Live server messages are read into audio, transcripts, tool calls and cancellations | `live-voice.test.ts` |
 | Microphone audio survives the trip to base64 and back | `live-voice.test.ts` |
+| A run step reaches Live without its result, and long steps are cut | `live-voice.test.ts` |
 
 ## Status
 | Part | State on 29 Nov 2026, 15:15 SGT |
@@ -189,7 +190,7 @@ cd rua-checkout && pnpm test:viewer
 | Operator panel | Working in the browser |
 | A run on a physical SO-101 with cameras | Not yet done |
 | Hold to talk, read aloud | Written. Not yet tried with a microphone or speakers. |
-| Hands-free voice with Gemini Live | Checked against the real Live API from Node: token, setup, spoken 48 kHz audio ("Robot, pick up the red cube" became a `tell_robot` call, "Stop!" a `stop_robot` call) and spoken replies. The switch and the microphone worklet were checked in the viewer. Not yet tried with a microphone in a browser or during a run. |
+| Hands-free voice with Gemini Live | Checked against the real Live API from Node: greeting, small talk with no action, a task, a mid-run question answered from progress notes, a correction, spoken 48 kHz audio ("Robot, pick up the red cube" became a `tell_robot` call, "Stop!" a `stop_robot` call) and spoken replies. The switch and the microphone worklet were checked in the viewer. Not yet tried with a microphone in a browser or during a run. |
 | Turns bars and the New mark in the panel | Written. Not yet looked at with real runs on screen. |
 | Our own follower arm | Motors numbered and calibrated, but it cannot be enabled: its base motor runs away when powered. See [docs/ARM.md](docs/ARM.md). |
 

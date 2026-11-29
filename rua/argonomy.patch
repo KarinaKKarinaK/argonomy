@@ -1648,10 +1648,10 @@ index f6ee017..def956a 100644
        {!settingsLocked &&
 diff --git a/examples/typescript/viewer/src/features/agent/live-voice.ts b/examples/typescript/viewer/src/features/agent/live-voice.ts
 new file mode 100644
-index 0000000..275fd2e
+index 0000000..dab22a6
 --- /dev/null
 +++ b/examples/typescript/viewer/src/features/agent/live-voice.ts
-@@ -0,0 +1,322 @@
+@@ -0,0 +1,347 @@
 +// WHY: Hands-free voice through Gemini Live. Live listens, answers aloud and calls the operator
 +// panel's own actions as tools, so the arm is still driven only by the agent loop.
 +// CONSTRAINT: Raw WebSocket, not the Gemini SDK, so the viewer gains no dependency.
@@ -1662,6 +1662,7 @@ index 0000000..275fd2e
 +  "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained";
 +const OUTPUT_SAMPLE_RATE = 24_000;
 +const VOICE_NAME = "Kore";
++const PROGRESS_STEP_CHARACTERS = 160;
 +
 +export type VoiceState = "connecting" | "listening" | "speaking";
 +
@@ -1680,6 +1681,8 @@ index 0000000..275fd2e
 +export interface VoiceOptions {
 +  session: VoiceSession;
 +  instructions: string;
++  // WHY: Live speaks only when spoken to, so a greeting makes it open the conversation.
++  greeting: string;
 +  tools: readonly VoiceTool[];
 +  onState(state: VoiceState): void;
 +  // WHY: Gives the transcript so far, so a spoken stop can act before the model answers.
@@ -1690,6 +1693,9 @@ index 0000000..275fd2e
 +export interface VoiceConversation {
 +  // WHY: Live relays robot updates, such as how a run ended, in its own voice.
 +  tell(text: string): void;
++  // WHY: Silent context, such as each step of a run, so Live can answer "what are you doing?"
++  // without talking over the operator.
++  note(text: string): void;
 +  close(): void;
 +}
 +
@@ -1797,6 +1803,14 @@ index 0000000..275fd2e
 +    ),
 +    goAway: "goAway" in message,
 +  };
++}
++
++// WHY: Run output lines are "tool {args} -> result". Live needs the step, not the full result.
++export function progressStep(line: string): string {
++  const step = line.split(" -> ")[0] ?? line;
++  return step.length > PROGRESS_STEP_CHARACTERS
++    ? `${step.slice(0, PROGRESS_STEP_CHARACTERS)}…`
++    : step;
 +}
 +
 +export function pcmToBase64(pcm: ArrayBuffer): string {
@@ -1944,6 +1958,8 @@ index 0000000..275fd2e
 +    if (message.setupComplete) {
 +      ready = true;
 +      options.onState("listening");
++      relaying = true;
++      send({ realtimeInput: { text: options.greeting } });
 +    }
 +    if (message.heard) {
 +      relaying = false;
@@ -1971,15 +1987,24 @@ index 0000000..275fd2e
 +      relaying = true;
 +      send({ realtimeInput: { text } });
 +    },
++    note: (text) => {
++      if (ready)
++        send({
++          clientContent: {
++            turns: [{ role: "user", parts: [{ text }] }],
++            turnComplete: false,
++          },
++        });
++    },
 +    close: () => close(),
 +  };
 +}
 diff --git a/examples/typescript/viewer/src/features/agent/operator-panel.tsx b/examples/typescript/viewer/src/features/agent/operator-panel.tsx
 new file mode 100644
-index 0000000..6cee9c2
+index 0000000..9330ce1
 --- /dev/null
 +++ b/examples/typescript/viewer/src/features/agent/operator-panel.tsx
-@@ -0,0 +1,689 @@
+@@ -0,0 +1,727 @@
 +// WHY: The operator's side of a run. A message during a run steers it, a message after a run
 +// starts a follow-up that knows the last one, and lessons kept between runs can be switched off.
 +// Each section is a `control-options` block, the same element the viewer uses for Run options.
@@ -1999,6 +2024,7 @@ index 0000000..6cee9c2
 +import { agentApi } from "../../agent-api.js";
 +import { errorMessage } from "../../errors.js";
 +import {
++  progressStep,
 +  startConversation,
 +  type VoiceConversation,
 +  type VoiceState,
@@ -2019,14 +2045,20 @@ index 0000000..6cee9c2
 +  listening: "Listening",
 +  speaking: "Speaking",
 +};
-+const VOICE_INSTRUCTIONS = `You are the voice of a robot arm. The operator talks to you while the arm works.
-+Pass each instruction to the robot with tell_robot, in the operator's own words, as one short instruction.
++const VOICE_INSTRUCTIONS = `You are the voice of a robot arm, talking with its operator like a helpful coworker.
++Talk naturally. Answer questions, chat, and confirm what you understood, in one or two short sentences.
++When the operator wants the robot to do something, call tell_robot with the request in their own words.
++With no task running, that starts a task. While a task runs, it steers the task, and the arm pauses to replan.
++If a request is too vague to act on, ask one short question first instead of guessing.
++Not everything said is an instruction. Questions, thanks and small talk get a spoken answer and no tool call.
 +If the operator says stop, halt, freeze or wait, call stop_robot at once.
 +Call keep_advice only when the operator asks you to remember something for next time.
-+Call robot_status when asked what the robot is doing.
-+Act only on speech addressed to the robot. Ignore background talk.
-+Messages that start with [Robot] are updates from the robot. Tell the operator in one short sentence and call no tool.
-+Speak English, in one short sentence at a time. Never claim a move the robot has not reported.`;
++Lines that start with [Robot progress] are silent notes on what the robot is doing. Do not reply to them; use them to answer questions.
++Lines that start with [Robot] are updates to tell the operator in one short sentence, with no tool call.
++Ignore speech not addressed to you. Speak English. Never claim a move the robot has not reported.`;
++const VOICE_GREETING =
++  "[Robot] Voice is on. Greet the operator in a few words and ask what the robot should do.";
++const PROGRESS_STEPS_PER_NOTE = 10;
 +
 +interface SpeechResult {
 +  results: ArrayLike<ArrayLike<{ transcript: string }>>;
@@ -2171,6 +2203,7 @@ index 0000000..6cee9c2
 +  const [voiceState, setVoiceState] = useState<VoiceState | null>(null);
 +  const voice = useRef<VoiceConversation | null>(null);
 +  const stoppedUtterance = useRef(-1);
++  const notedOutput = useRef<{ runId: string; lastLine: string } | null>(null);
 +  // INVARIANT: Voice callbacks outlive a render, so they read the latest props through this ref.
 +  const latest = useRef({
 +    run,
@@ -2224,7 +2257,7 @@ index 0000000..6cee9c2
 +    for (const lesson of arrived) {
 +      if (lesson.by !== "agent") continue;
 +      if (voice.current)
-+        voice.current.tell(`[Robot] Lesson learned: ${lesson.text}`);
++        voice.current.note(`[Robot progress] Lesson learned: ${lesson.text}`);
 +      else if (speakAloud) speak(`Lesson learned. ${lesson.text}`);
 +    }
 +    const timer = setTimeout(
@@ -2259,6 +2292,35 @@ index 0000000..6cee9c2
 +    if (run && run.phase.state !== "ended" && spokenRun.current === null)
 +      spokenRun.current = "";
 +  }, [run]);
++
++  // WHY: Each new step of a run goes to Live as a silent note, so it can say what the robot
++  // is doing when asked, without interrupting the operator.
++  useEffect(() => {
++    const conversation = voice.current;
++    // INVARIANT: Notes wait until Live is set up; then the run so far is caught up in one note.
++    if (
++      !run ||
++      !conversation ||
++      voiceState === null ||
++      voiceState === "connecting"
++    )
++      return;
++    const noted = notedOutput.current;
++    const sameRun = noted?.runId === run.id;
++    // CONSTRAINT: The output list is capped, so new lines are found after the last one noted.
++    const from = sameRun ? run.output.lastIndexOf(noted.lastLine) + 1 : 0;
++    const steps = run.output.slice(from).slice(-PROGRESS_STEPS_PER_NOTE);
++    const lines = [
++      ...(sameRun ? [] : [`Task: ${run.request.task} (${run.phase.state})`]),
++      ...steps.map(progressStep),
++    ];
++    notedOutput.current = {
++      runId: run.id,
++      lastLine: run.output.at(-1) ?? noted?.lastLine ?? "",
++    };
++    if (lines.length > 0)
++      conversation.note(`[Robot progress] ${lines.join("\n")}`);
++  }, [run, voiceState]);
 +
 +  async function attempt(work: () => Promise<unknown>) {
 +    setError("");
@@ -2305,7 +2367,7 @@ index 0000000..6cee9c2
 +
 +  async function send(raw: string) {
 +    const text = raw.trim();
-+    if (!text || !run) return;
++    if (!text) return;
 +    setMessage("");
 +    await attempt(() => deliver(text));
 +  }
@@ -2370,6 +2432,7 @@ index 0000000..6cee9c2
 +      voice.current = await startConversation({
 +        session,
 +        instructions: VOICE_INSTRUCTIONS,
++        greeting: VOICE_GREETING,
 +        tools: voiceTools,
 +        onState: setVoiceState,
 +        onHeard: (heard, utterance) => {
@@ -2385,6 +2448,7 @@ index 0000000..6cee9c2
 +        },
 +        onClosed: (reason) => {
 +          voice.current = null;
++          notedOutput.current = null;
 +          setVoiceState(null);
 +          if (reason) setError(reason);
 +        },
@@ -2417,7 +2481,7 @@ index 0000000..6cee9c2
 +  }
 +
 +  const hint = !run
-+    ? "Start a task first."
++    ? "Say or type a task to start."
 +    : active
 +      ? "The run is active. Your message stops the arm and changes the plan. Say stop to end the run."
 +      : "No run is active. Your message starts a follow-up that knows the last run.";
@@ -2461,15 +2525,31 @@ index 0000000..6cee9c2
 +            id="operator-message"
 +            value={message}
 +            maxLength={LESSON_TEXT_LIMIT}
-+            placeholder={active ? "go left" : "now put it back"}
-+            disabled={!run}
++            placeholder={
++              !run
++                ? "pick up the red cube"
++                : active
++                  ? "go left"
++                  : "now put it back"
++            }
 +            onChange={(event) => setMessage(event.target.value)}
 +          />
 +          <div className="control-actions justify-end">
 +            <Button
 +              type="button"
++              variant={voiceState ? "default" : "outline"}
++              aria-pressed={voiceState !== null}
++              disabled={!reachable || voiceState === "connecting"}
++              onClick={() => void setVoice(voiceState === null)}
++            >
++              {voiceState
++                ? `${VOICE_STATE_LABELS[voiceState]} · End voice`
++                : "Talk hands-free"}
++            </Button>
++            <Button
++              type="button"
 +              variant="outline"
-+              disabled={!run || !speechAvailable || voiceState !== null}
++              disabled={!speechAvailable || voiceState !== null}
 +              aria-pressed={listening}
 +              onPointerDown={startListening}
 +              onPointerUp={() => recognizer.current?.stop()}
@@ -2481,30 +2561,13 @@ index 0000000..6cee9c2
 +                  : "Hold to talk"
 +                : "No microphone support"}
 +            </Button>
-+            <Button type="submit" disabled={!run || !message.trim()}>
-+              {active ? "Steer" : "Follow up"}
++            <Button type="submit" disabled={!message.trim()}>
++              {!run ? "Start" : active ? "Steer" : "Follow up"}
 +            </Button>
 +          </div>
 +        </form>
 +        {error && <p role="alert">{error}</p>}
 +        <div className="grid gap-2">
-+          <div className="flex items-center justify-between gap-3">
-+            <span id="voice-label" className="flex items-center gap-2">
-+              Hands-free voice
-+              {voiceState && (
-+                <Badge variant="outline">
-+                  {VOICE_STATE_LABELS[voiceState]}
-+                </Badge>
-+              )}
-+            </span>
-+            <Switch
-+              size="sm"
-+              aria-labelledby="voice-label"
-+              checked={voiceState !== null}
-+              disabled={!reachable}
-+              onCheckedChange={(on) => void setVoice(on)}
-+            />
-+          </div>
 +          <div className="flex items-center justify-between gap-3">
 +            <span id="speak-aloud-label">Speak lessons and replies aloud</span>
 +            <Switch
@@ -2755,14 +2818,15 @@ index f91549f..0f73961 100644
    browserKey: () => undefined,
 diff --git a/examples/typescript/viewer/tests/live-voice.test.ts b/examples/typescript/viewer/tests/live-voice.test.ts
 new file mode 100644
-index 0000000..f3ace90
+index 0000000..51db015
 --- /dev/null
 +++ b/examples/typescript/viewer/tests/live-voice.test.ts
-@@ -0,0 +1,115 @@
+@@ -0,0 +1,126 @@
 +import { expect, test } from "vitest";
 +import {
 +  base64ToSamples,
 +  pcmToBase64,
++  progressStep,
 +  readServerMessage,
 +  setupMessage,
 +} from "../src/features/agent/live-voice.js";
@@ -2873,6 +2937,16 @@ index 0000000..f3ace90
 +  const pcm = Int16Array.from([0, 16384, -32768, 32767]);
 +  const samples = base64ToSamples(pcmToBase64(pcm.buffer));
 +  expect(Array.from(samples)).toEqual([0, 0.5, -1, 32767 / 32768]);
++});
++
++test("a run step is told to Live without its result, and long steps are cut", () => {
++  expect(progressStep('move_to {"x":300} -> {"ok":true}')).toBe(
++    'move_to {"x":300}',
++  );
++  expect(progressStep("Run cancelled; the arm was stopped")).toBe(
++    "Run cancelled; the arm was stopped",
++  );
++  expect(progressStep(`observe ${"x".repeat(400)}`)).toHaveLength(161);
 +});
 diff --git a/examples/typescript/viewer/tests/task-thread.test.ts b/examples/typescript/viewer/tests/task-thread.test.ts
 new file mode 100644
