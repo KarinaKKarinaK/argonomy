@@ -21,6 +21,7 @@ never grants, so other web pages cannot drive the arm through it.
 import http.client
 import json
 import os
+import re
 import subprocess
 import threading
 import time
@@ -39,6 +40,17 @@ VIEWER_NAMES = {"argonomy": "Argonomy", "stock": "Stock RUA"}
 COOKIE = "rua_viewer"
 RUA_PYTHON = HERE / "rua_eval" / ".venv" / "bin" / "python"
 STUDIO = HERE / "loops_studio.html"
+# The camera the studio shows: the first CAMERAS entry (as loops.sh uses it), else "wrist".
+CAMERA = (os.environ.get("CAMERAS", "").split(";")[0].split("=")[0].strip() or "wrist")
+# Cameras the browser opens itself (getUserMedia), as "name=<device label>;...": for a USB camera
+# RUA's capture can't read (the "USB Camera" offers only raw uyvy422). Only the page shows
+# them; the agent doesn't see them.
+BROWSER_CAMERAS = [
+    {"name": name.strip(), "label": label.strip()}
+    for name, _, label in (e.partition("=") for e in os.environ.get("BROWSER_CAMERAS", "").split(";"))
+    if name.strip() and label.strip()
+]
+CAMERA_NAME = re.compile(r"^[a-z0-9_]{1,40}$")  # RUA's camera-name rule
 ARM_ACTIONS = {"enable", "disable", "stop", "clear_fault"}
 ARM_CODE = """
 import asyncio, sys
@@ -46,8 +58,11 @@ from hebbian_rua import StationClient
 
 async def main(url, action):
     async with StationClient(url) as station:
-        answer = await getattr(station.arm("arm"), action)()
-        print(getattr(answer, "outcome", None) or answer)
+        # Every arm the station serves (one named "arm", or "left" and "right").
+        names = [a.arm for a in (await station.state()).arms]
+        for name in names:
+            answer = await getattr(station.arm(name), action)()
+            print(name + ": " + str(getattr(answer, "outcome", None) or answer))
 
 asyncio.run(main(sys.argv[1], sys.argv[2]))
 """
@@ -160,15 +175,17 @@ def arm_detail(url: str) -> dict | None:
     state = fetch_json(url + "/state")
     if not state or not state.get("arms"):
         return None
-    a = state["arms"][0]
-    tool = (a.get("tool") or {}).get("position")
-    return {
-        "mode": a.get("mode"), "fault": a.get("fault"),
-        "joints": [round(j * 57.29578, 1) for j in a.get("measured_joints") or []],
-        "joint_names": state.get("joint_names") or [],
-        "tool_mm": [round(v * 1000, 1) for v in tool] if tool else None,
-        "gripper": a.get("gripper_opening"),
-    }
+    def detail(a: dict) -> dict:
+        tool = (a.get("tool") or {}).get("position")
+        return {
+            "name": a.get("arm"), "mode": a.get("mode"), "fault": a.get("fault"),
+            "joints": [round(j * 57.29578, 1) for j in a.get("measured_joints") or []],
+            "joint_names": state.get("joint_names") or [],
+            "tool_mm": [round(v * 1000, 1) for v in tool] if tool else None,
+            "gripper": a.get("gripper_opening"),
+        }
+    arms = [detail(a) for a in state["arms"]]
+    return {**arms[0], "arms": arms}  # the first arm's fields, plus every arm for two-arm stations
 
 
 def arm_action(action: str, sim: bool) -> str:
@@ -211,7 +228,7 @@ def viewers() -> dict:
 def status() -> dict:
     return {
         "station": arm(REAL), "sim": arm(SIM),
-        "camera": reachable(REAL + "/cameras/wrist", 3),
+        "camera": reachable(REAL + "/cameras/" + CAMERA, 3),
         "viewers": viewers(),
         "run": RUN.view(), "results": recent_results(),
     }
@@ -310,9 +327,18 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json({"selected": selected_viewer(self.headers.get("Cookie")), "viewers": viewers()})
         elif path == "/loops/api/status":
             self.send_json({**status(), "selected": selected_viewer(self.headers.get("Cookie"))})
+        elif path == "/loops/api/cameras":
+            listed = fetch_json(REAL + "/cameras") or []
+            station = [c.get("name") for c in listed if isinstance(c, dict) and c.get("name")] if isinstance(listed, list) else []
+            self.send_json({"station": station or [CAMERA], "browser": BROWSER_CAMERAS})
         elif path == "/loops/api/camera":
+            query = self.path.split("?", 1)[1] if "?" in self.path else ""
+            name = next((v for k, _, v in (p.partition("=") for p in query.split("&")) if k == "name"), CAMERA)
+            if not CAMERA_NAME.match(name):
+                self.send(400, b"bad camera name", "text/plain")
+                return
             try:
-                with urllib.request.urlopen(REAL + "/cameras/wrist", timeout=3) as response:
+                with urllib.request.urlopen(REAL + "/cameras/" + name, timeout=3) as response:
                     self.send(200, response.read(), "image/jpeg")
             except Exception:
                 self.send(503, b"", "text/plain")

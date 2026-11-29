@@ -67,6 +67,12 @@ select:focus,input:focus,textarea:focus{outline:2px solid var(--acc);outline-off
 .viewer{display:grid;grid-template-columns:1fr 260px;overflow:hidden}
 .cam{position:relative;background:var(--cam);border-radius:14px 0 0 14px;display:grid;place-items:center;min-height:0}
 .cam img{width:100%;height:100%;object-fit:contain}
+.camgrid{position:absolute;inset:0;display:grid;gap:4px;padding:4px;grid-template-columns:repeat(var(--cols,1),minmax(0,1fr));grid-auto-rows:minmax(0,1fr)}
+.camgrid figure{position:relative;margin:0;min-height:0;display:grid;place-items:center;background:#0006;border-radius:10px;overflow:hidden}
+.camgrid img,.camgrid video{width:100%;height:100%;object-fit:contain}
+.camgrid figcaption{position:absolute;right:8px;bottom:6px;font:600 11px/1.4 ui-monospace,Menlo,monospace;color:#fff;background:#000a;padding:2px 7px;border-radius:6px}
+.camgrid figcaption.local{background:#7a4a00d0}
+.camgrid figure button{position:absolute;inset:auto auto 50% 50%;transform:translate(-50%,50%);font:600 13px/1 system-ui;padding:9px 12px;border-radius:8px;border:0;cursor:pointer}
 .cam .empty{color:#c9ced6;font-size:14px;text-align:center;padding:20px}
 .cam .chips{position:absolute;left:12px;top:12px;display:flex;gap:6px;flex-wrap:wrap}
 .chip{font-size:12.5px;font-weight:600;padding:4px 9px;border-radius:99px;background:rgba(0,0,0,.62);color:#fff;backdrop-filter:blur(6px)}
@@ -164,7 +170,7 @@ select:focus,input:focus,textarea:focus{outline:2px solid var(--acc);outline-off
   <div class="main">
     <!-- right top: viewer -->
     <section class="pane viewer" aria-label="Viewer">
-      <div class="cam"><img id="cam" alt="Wrist camera" hidden><div class="empty" id="camEmpty">Waiting for the wrist camera…</div><div class="chips" id="chips"></div></div>
+      <div class="cam"><div class="camgrid" id="camGrid"></div><div class="empty" id="camEmpty">Waiting for the cameras…</div><div class="chips" id="chips"></div></div>
       <div class="tele"><h2>Arm state</h2><dl class="kv" id="tele"></dl><h2>Joints (°)</h2><dl class="kv" id="joints"></dl></div>
     </section>
 
@@ -301,22 +307,82 @@ document.querySelectorAll("[data-arm]").forEach((b) => b.onclick = async () => {
 });
 
 /* ---------- right top: camera and arm state ---------- */
-let camUrl = null;
-async function cam() {
-  if (sim()) { $("cam").hidden = true; $("camEmpty").hidden = false; $("camEmpty").textContent = "The stand-in arm has no camera."; setTimeout(cam, 1500); return; }
+/* Every station camera (JPEG snapshots through the studio) plus BROWSER_CAMERAS, which this
+   browser opens itself: those are for you only, the agent doesn't see them. */
+const camTiles = {};   // name -> {img|video, url}
+let camConfig = null;
+async function loadCamConfig() {
+  try { camConfig = await (await fetch("/loops/api/cameras", {cache: "no-store"})).json(); }
+  catch { camConfig = {station: ["wrist"], browser: []}; }
+  const grid = $("camGrid"); grid.innerHTML = "";
+  const all = [...camConfig.station.map((n) => ({name: n, kind: "station"})), ...camConfig.browser.map((b) => ({...b, kind: "browser"}))];
+  grid.style.setProperty("--cols", all.length > 1 ? 2 : 1);
+  for (const c of all) {
+    const fig = document.createElement("figure"), cap = document.createElement("figcaption");
+    cap.textContent = c.kind === "browser" ? `${c.name} · this browser only` : c.name;
+    if (c.kind === "browser") cap.className = "local";
+    const media = document.createElement(c.kind === "browser" ? "video" : "img");
+    if (c.kind === "browser") { media.autoplay = true; media.muted = true; media.playsInline = true; }
+    media.hidden = true; fig.append(media, cap); grid.append(fig);
+    camTiles[c.name] = {media, fig, ...c};
+    if (c.kind === "browser") openBrowserCam(camTiles[c.name]);
+  }
+}
+async function openBrowserCam(tile) {
+  // Device labels are visible only after camera permission, so ask once, then pick by label.
   try {
-    const r = await fetch("/loops/api/camera", {cache: "no-store"}); if (!r.ok) throw 0;
-    const url = URL.createObjectURL(await r.blob()), img = $("cam");
-    img.onload = () => { if (camUrl && camUrl !== url) URL.revokeObjectURL(camUrl); camUrl = url; img.hidden = false; $("camEmpty").hidden = true; };
-    img.src = url; setTimeout(cam, 600);
-  } catch { $("cam").hidden = true; $("camEmpty").hidden = false; $("camEmpty").textContent = "No camera frames: start the station or check the USB cable."; setTimeout(cam, 2000); }
+    let devices = await navigator.mediaDevices.enumerateDevices();
+    if (!devices.some((d) => d.kind === "videoinput" && d.label)) {
+      (await navigator.mediaDevices.getUserMedia({video: true})).getTracks().forEach((t) => t.stop());
+      devices = await navigator.mediaDevices.enumerateDevices();
+    }
+    const device = devices.find((d) => d.kind === "videoinput" && d.label.startsWith(tile.label));
+    if (!device) throw new Error(`no camera named "${tile.label}"`);
+    tile.media.srcObject = await navigator.mediaDevices.getUserMedia({video: {deviceId: {exact: device.deviceId}}});
+    tile.media.hidden = false;
+  } catch (error) {
+    const b = document.createElement("button"); b.textContent = `Open ${tile.label} (${error.message || "permission needed"})`;
+    b.onclick = () => { b.remove(); openBrowserCam(tile); }; tile.fig.append(b);
+  }
+}
+async function cam() {
+  if (!camConfig) await loadCamConfig();
+  const grid = $("camGrid");
+  if (sim()) { grid.hidden = true; $("camEmpty").hidden = false; $("camEmpty").textContent = "The stand-in arm has no camera."; setTimeout(cam, 1500); return; }
+  grid.hidden = false;
+  let any = false;
+  await Promise.all(Object.values(camTiles).filter((t) => t.kind === "station").map(async (t) => {
+    try {
+      const r = await fetch(`/loops/api/camera?name=${encodeURIComponent(t.name)}`, {cache: "no-store"}); if (!r.ok) throw 0;
+      const url = URL.createObjectURL(await r.blob());
+      await new Promise((done) => { t.media.onload = done; t.media.onerror = done; t.media.src = url; });
+      if (t.url) URL.revokeObjectURL(t.url); t.url = url; t.media.hidden = false; any = true;
+    } catch { t.media.hidden = true; }
+  }));
+  if (Object.values(camTiles).some((t) => t.kind === "browser")) any = true;
+  $("camEmpty").hidden = any;
+  if (!any) $("camEmpty").textContent = "No camera frames: start the station or check the USB cable.";
+  // The station makes a new snapshot every 100 ms (10 fps, measured); poll at that rate.
+  // Each poll waits for the previous one, so slow responses can't pile up.
+  setTimeout(cam, any ? 100 : 2000);
 }
 async function refreshState() {
   let s; try { s = await (await fetch(`/loops/api/state?target=${sim() ? "sim" : "real"}`)).json(); } catch { return; }
   const a = s.arm;
   const modeClass = !a ? "bad" : a.mode === "holding" ? "warn" : a.mode === "disabled" ? "ok" : a.fault ? "bad" : "warn";
-  $("chips").innerHTML = `<span class="chip live">${sim() ? "Stand-in arm" : "Wrist camera"}</span>` + (a ? `<span class="chip">${esc(a.mode)}</span>` : `<span class="chip">no arm</span>`);
+  $("chips").innerHTML = `<span class="chip live">${sim() ? "Stand-in arm" : "Cameras"}</span>` + (a ? `<span class="chip">${esc(a.mode)}</span>` : `<span class="chip">no arm</span>`);
   if (!a) { $("tele").innerHTML = `<dt>Arm</dt><dd>not reachable</dd>`; $("joints").innerHTML = ""; return; }
+  ui.armCount = (a.arms || []).length || 1;
+  // The viewer loops (Argonomy, Stock) drive one arm named "arm"; on a two-arm station, switch
+  // once to Harness, a rua_eval loop that drives both.
+  if (ui.armCount > 1 && loop().kind === "viewer" && !ui.autoSwitched) { ui.autoSwitched = true; selectLoop("harness"); }
+  if ((a.arms || []).length > 1) {  // two-arm station: one line per arm
+    const pct = (x) => x == null ? "–" : Math.round(Math.max(0, Math.min(1, x)) * 100) + "%";
+    $("tele").innerHTML = a.arms.map((r) => `<dt>${esc(r.name)}</dt><dd><span class="dot ${r.mode === "holding" ? "warn" : r.mode === "disabled" ? "ok" : "bad"}"></span>${esc(r.mode)} · tool ${(r.tool_mm || []).map(Math.round).join(", ") || "–"} mm · grip ${pct(r.gripper)}</dd>`).join("");
+    $("joints").innerHTML = a.arms.map((r) => `<dt>${esc(r.name)}</dt><dd>${r.joints.map((j) => Math.round(j)).join(" · ")}°</dd>`).join("");
+    $("clearFault").hidden = !a.arms.some((r) => r.fault || r.mode === "faulted");
+    return;
+  }
   const t = a.tool_mm || [];
   const g = a.gripper == null ? null : Math.round(Math.max(0, Math.min(1, a.gripper)) * 100);
   $("tele").innerHTML = `<dt>Mode</dt><dd><span class="dot ${modeClass}"></span>${esc(a.mode)}</dd>
@@ -478,6 +544,10 @@ $("composer").onsubmit = async (e) => {
     if (l.kind === "viewer" && isActive(ui.run)) {           // steering
       await viewerApi(`/api/runs/${ui.run.id}/messages`, {text});
       $("text").value = ""; $("runMsg").textContent = "Sent: the arm stops and the agent replans."; return;
+    }
+    if (l.kind === "viewer" && (ui.armCount || 1) > 1) {
+      $("runMsg").textContent = `${l.label} drives one arm named "arm"; this station has ${ui.armCount} arms. Pick Harness, AMP, Embo or React.`;
+      return;
     }
     if (l.kind === "viewer") {
       const follow = l.follow && ui.lastRunId[ui.loop] && $("follow").checked;

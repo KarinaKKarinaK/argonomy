@@ -146,9 +146,12 @@ except Exception:
 cmd_status() {
   if up "$STATION_URL/state"; then echo "station: up ($STATION_URL), $(arm_line)"; else echo "station: down"; fi
   # The station restarts a stalled capture by itself within seconds, so retry before reporting.
-  local camera="no frames (check the USB cable; the station retries by itself)"
-  for _ in 1 2 3 4 5 6; do up "$STATION_URL/cameras/wrist" && { camera="frames OK"; break; }; sleep 1; done
-  echo "wrist camera: $camera"
+  local name camera
+  while IFS= read -r name; do
+    name="${name%%=*}"; camera="no frames (check the USB cable and CAMERAS; the station retries by itself)"
+    for _ in 1 2 3 4 5 6; do up "$STATION_URL/cameras/$name" && { camera="frames OK"; break; }; sleep 1; done
+    echo "camera $name: $camera"
+  done <<<"$(camera_specs)"
   local which port
   for which in stock argonomy; do
     port="$(viewer_port "$which")"
