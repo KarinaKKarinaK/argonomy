@@ -8,11 +8,11 @@ Built at the Hebbian x Gemini Robotics and Physical AI Hackathon 2026, Singapore
 <tr><th>Before: RUA 0.1.11 as shipped</th><th>After: with Argonomy</th></tr>
 <tr>
 <td valign="top"><img src="docs/img/before-panel.jpg" alt="RUA's task panel as shipped: a task box and the line Each task starts a new run; history is not carried over" width="360"></td>
-<td valign="top"><img src="docs/img/after-panel.png" alt="The task panel with Argonomy: three cards. Talk to the robot with Hold to talk, Lessons kept between runs with a switch beside each, and Runs compared" width="360"></td>
+<td valign="top"><img src="docs/img/after-panel.png" alt="The task panel with Argonomy: blocks for talking to the robot, lessons kept between runs with a switch beside each, and runs compared" width="360"></td>
 </tr>
 </table>
 
-Both pictures were taken on 29 November 2026. The left one has our own arm connected with its motors off. The right one is on RUA's stand-in arm. The two lessons on the right were typed in as operator advice for the picture, and no agent run had been done yet. Full window: [before](docs/img/before-viewer.jpg), [after](docs/img/after-viewer.jpg).
+Both pictures were taken on 29 November 2026. The left one has our own arm connected with its motors off. The right one is on RUA's stand-in arm and shows the lower part of the panel. The two lessons were typed in as operator advice for the picture, and no agent run had been done yet. The new blocks use the same element and styles as RUA's own "Run options". Full window: [before](docs/img/before-viewer.jpg), [after](docs/img/after-viewer.jpg).
 
 ## Contents
 - [The problem](#the-problem)
@@ -53,11 +53,17 @@ Argonomy adds all three to RUA's own viewer and agent loop, as one patch.
 | 8 | **Runs compared** | Every run records turns, seconds, lessons used and operator messages. The panel shows the last six side by side. |
 | 9 | **Corrections become lessons** | The agent is asked to turn each mid-run correction into advice that would have avoided it. |
 | 10 | **Lessons sent once** | Lessons go into the system prompt, not into every observation, so they are not paid for again on each turn. |
+| 11 | **One conversation in the thread** | Your message appears in the run thread where you said it, between the robot's steps. Lessons the run wrote close the thread. |
+| 12 | **New lessons are marked** | A lesson that has just arrived is outlined and tagged New for a few seconds. |
+| 13 | **Turns as two bars** | Average model turns with lessons against without, drawn as soon as there is one finished run of each. |
+| 14 | **What changed, per run** | Each run says in words what it used: "used 2 lessons, 1 correction, wrote 1 lesson". |
+| 15 | **It can talk back** | An optional switch reads new lessons and the robot's reply aloud. |
+| 16 | **Large text** | An optional switch enlarges the operator blocks for a big screen. |
 
 Why this should make runs faster and more accurate with no training, and what to measure: [docs/WHY.md](docs/WHY.md).
 
 ## Innovation highlights
-- **Built into the SDK, not on top of it.** One patch on RUA's own viewer and agent loop. RUA's 207 tests still pass.
+- **Built into the SDK, not on top of it.** One patch on RUA's own viewer and agent loop, in the viewer's own interface style. RUA's 207 tests still pass.
 - **Memory with no training.** Lessons are plain text the agent writes when it finishes. Nothing is trained, fine-tuned or demonstrated.
 - **Steering reuses what RUA already had.** RUA can stop an arm without holding control, and its loop already knows how to recover from an interruption. We treat an operator message as one, so a spoken correction needs no new control path.
 - **A stale command never runs.** A move the model chose before the operator spoke is refused, and the model is shown the message first.
@@ -131,10 +137,10 @@ Only things we measured. Nothing here is a target.
 
 | What | Number | How |
 |------|--------|-----|
-| Tests passing | 219 | RUA's own 207 plus 12 of ours, `pnpm test:viewer`, 29 Nov 2026 |
-| Time for the whole suite | 3.5 s | Same run |
-| Size of the patch | 18 files, 1,231 lines added, 25 removed | `git apply --numstat rua/argonomy.patch`, against RUA 0.1.11 |
-| New files in RUA | 4 | Lesson store, operator panel, two test files |
+| Tests passing | 221 | RUA's own 207 plus 14 of ours, `pnpm test:viewer`, 29 Nov 2026 |
+| Time for the whole suite | 3.7 s | Same run |
+| Size of the patch | 20 files, 1,479 lines added, 25 removed | `git apply --numstat rua/argonomy.patch`, against RUA 0.1.11 |
+| New files in RUA | 5 | Lesson store, operator panel, three test files |
 | New dependencies | 0 | The patch touches no `package.json` |
 | Fresh build from this repo | Passes | `scripts/setup_rua.sh` into an empty folder, then the test suite |
 | Python reference checks | 9 of 9 | `python3 tests/test_argonomy.py` |
@@ -251,7 +257,7 @@ URL fragment contains a one-hour LiveKit publishing token.
 ```sh
 cd rua-checkout && pnpm test:viewer
 ```
-Last run on 29 Nov 2026: 219 passed in 3.5 s. That is RUA's own 207 tests plus 12 of ours, in `examples/typescript/agent/tests/operator-memory.test.ts` and `examples/typescript/viewer/server/tests/lessons.test.ts`. They use a scripted model and a scripted station. No key, no arm.
+Last run on 29 Nov 2026: 221 passed in 3.7 s. That is RUA's own 207 tests plus 14 of ours, in `examples/typescript/agent/tests/operator-memory.test.ts`, `examples/typescript/viewer/server/tests/lessons.test.ts` and `examples/typescript/viewer/tests/task-thread.test.ts`. They use a scripted model and a scripted station. No key, no arm.
 
 | Our tests cover | File |
 |-----------------|------|
@@ -265,6 +271,8 @@ Last run on 29 Nov 2026: 219 passed in 3.5 s. That is RUA's own 207 tests plus 1
 | Operator advice is used like any other lesson | `lessons.test.ts` |
 | A message to a run that has ended is refused | `lessons.test.ts` |
 | Lessons on disk survive a restart, skip duplicates and remember their switch | `lessons.test.ts` |
+| The thread shows the task, the operator's message, the reply and the lesson in order | `task-thread.test.ts` |
+| A run with no messages and no lessons reads as before | `task-thread.test.ts` |
 
 ## What the patch changes
 All paths are under `examples/typescript/` in RUA.
@@ -278,7 +286,8 @@ All paths are under `examples/typescript/` in RUA.
 | `viewer/server/src/run-manager.ts` | Loads active lessons into a run, stores new ones, `say()` for steering, `followUpOf`, `useLessons`, per-run memory figures |
 | `viewer/server/src/server.ts` | `GET` and `POST /api/lessons`, `POST /api/lessons/:id`, `POST /api/runs/:id/messages` |
 | `viewer/shared/run-api.ts` | Schemas for the above |
-| `viewer/src/features/agent/operator-panel.tsx` | New. Message box, hold to talk, lessons list with switches, a switch for all lessons, runs compared. |
+| `viewer/src/features/agent/operator-panel.tsx` | New. Three blocks in the same style as the viewer's Run options: talk to the robot, lessons, runs compared. |
+| `viewer/src/features/agent/task-thread.tsx` | Operator messages and written lessons appear in the run thread |
 | `viewer/src/features/agent/agent-control.tsx`, `use-agent-run.ts`, `agent-api.ts` | Wire the panel in |
 | `viewer/web/index.html` | Allow local camera previews |
 
