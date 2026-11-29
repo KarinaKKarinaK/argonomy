@@ -536,39 +536,6 @@ index 0000000..86418e2
 +  expect(first?.text).toContain("Leave the cup where it is");
 +  expect(conversation.received[0]?.kind).toBe("observation");
 +});
-diff --git a/examples/typescript/viewer/public/pcm-capture.js b/examples/typescript/viewer/public/pcm-capture.js
-new file mode 100644
-index 0000000..0a56b3e
---- /dev/null
-+++ b/examples/typescript/viewer/public/pcm-capture.js
-@@ -0,0 +1,27 @@
-+// WHY: Gemini Live takes 16-bit PCM. This worklet turns microphone frames into 100 ms chunks of it.
-+// CONSTRAINT: The viewer's script-src is 'self', so the worklet is a static file, not a blob URL.
-+
-+class PcmCapture extends AudioWorkletProcessor {
-+  constructor() {
-+    super();
-+    this.chunk = new Int16Array(Math.round(sampleRate / 10));
-+    this.filled = 0;
-+  }
-+
-+  process(inputs) {
-+    const samples = inputs[0]?.[0];
-+    if (!samples) return true;
-+    for (const sample of samples) {
-+      const clamped = Math.max(-1, Math.min(1, sample));
-+      this.chunk[this.filled++] = clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff;
-+      if (this.filled === this.chunk.length) {
-+        this.port.postMessage(this.chunk.buffer, [this.chunk.buffer]);
-+        this.chunk = new Int16Array(this.chunk.length);
-+        this.filled = 0;
-+      }
-+    }
-+    return true;
-+  }
-+}
-+
-+registerProcessor("pcm-capture", PcmCapture);
 diff --git a/examples/typescript/viewer/server/src/lessons.ts b/examples/typescript/viewer/server/src/lessons.ts
 new file mode 100644
 index 0000000..35d6246
@@ -1648,15 +1615,17 @@ index f6ee017..def956a 100644
        {!settingsLocked &&
 diff --git a/examples/typescript/viewer/src/features/agent/live-voice.ts b/examples/typescript/viewer/src/features/agent/live-voice.ts
 new file mode 100644
-index 0000000..dab22a6
+index 0000000..d21b8d8
 --- /dev/null
 +++ b/examples/typescript/viewer/src/features/agent/live-voice.ts
-@@ -0,0 +1,347 @@
+@@ -0,0 +1,349 @@
 +// WHY: Hands-free voice through Gemini Live. Live listens, answers aloud and calls the operator
 +// panel's own actions as tools, so the arm is still driven only by the agent loop.
 +// CONSTRAINT: Raw WebSocket, not the Gemini SDK, so the viewer gains no dependency.
 +
 +import type { VoiceSession } from "../../../shared/run-api.js";
++// WHY: Vite emits the worklet under a content hash, so a browser never runs a stale cached copy.
++import pcmCaptureWorklet from "./pcm-capture-worklet.js?url&no-inline";
 +
 +const LIVE_URL =
 +  "wss://generativelanguage.googleapis.com/ws/google.ai.generativelanguage.v1beta.GenerativeService.BidiGenerateContentConstrained";
@@ -1854,7 +1823,7 @@ index 0000000..dab22a6
 +      audio: { echoCancellation: true, noiseSuppression: true },
 +    });
 +    await capture.audioWorklet.addModule(
-+      new URL("pcm-capture.js", document.baseURI),
++      new URL(pcmCaptureWorklet, document.baseURI),
 +    );
 +  } catch (error) {
 +    close();
@@ -2732,6 +2701,51 @@ index 0000000..9330ce1
 +    </section>
 +  );
 +}
+diff --git a/examples/typescript/viewer/src/features/agent/pcm-capture-worklet.d.ts b/examples/typescript/viewer/src/features/agent/pcm-capture-worklet.d.ts
+new file mode 100644
+index 0000000..9126627
+--- /dev/null
++++ b/examples/typescript/viewer/src/features/agent/pcm-capture-worklet.d.ts
+@@ -0,0 +1,2 @@
++// WHY: The worklet runs on the audio thread and exports nothing. Its test imports it to register it.
++export {};
+diff --git a/examples/typescript/viewer/src/features/agent/pcm-capture-worklet.js b/examples/typescript/viewer/src/features/agent/pcm-capture-worklet.js
+new file mode 100644
+index 0000000..fbd2f4c
+--- /dev/null
++++ b/examples/typescript/viewer/src/features/agent/pcm-capture-worklet.js
+@@ -0,0 +1,31 @@
++// WHY: Gemini Live takes 16-bit PCM. This worklet turns microphone frames into 100 ms chunks of it.
++// CONSTRAINT: The viewer's script-src is 'self', so the worklet is a same-origin file, not a blob URL.
++
++class PcmCapture extends AudioWorkletProcessor {
++  constructor() {
++    super();
++    this.size = Math.round(sampleRate / 10);
++    this.chunk = new Int16Array(this.size);
++    this.filled = 0;
++  }
++
++  process(inputs) {
++    const samples = inputs[0]?.[0];
++    if (!samples) return true;
++    for (const sample of samples) {
++      const clamped = Math.max(-1, Math.min(1, sample));
++      this.chunk[this.filled++] =
++        clamped < 0 ? clamped * 0x8000 : clamped * 0x7fff;
++      if (this.filled === this.size) {
++        // INVARIANT: Transferring the buffer empties this.chunk, so the next chunk is sized
++        // from this.size, never from the transferred array.
++        this.port.postMessage(this.chunk.buffer, [this.chunk.buffer]);
++        this.chunk = new Int16Array(this.size);
++        this.filled = 0;
++      }
++    }
++    return true;
++  }
++}
++
++registerProcessor("pcm-capture", PcmCapture);
 diff --git a/examples/typescript/viewer/src/features/agent/task-thread.tsx b/examples/typescript/viewer/src/features/agent/task-thread.tsx
 index 8883a5a..1a8fa96 100644
 --- a/examples/typescript/viewer/src/features/agent/task-thread.tsx
@@ -2947,6 +2961,51 @@ index 0000000..51db015
 +    "Run cancelled; the arm was stopped",
 +  );
 +  expect(progressStep(`observe ${"x".repeat(400)}`)).toHaveLength(161);
++});
+diff --git a/examples/typescript/viewer/tests/pcm-capture-worklet.test.ts b/examples/typescript/viewer/tests/pcm-capture-worklet.test.ts
+new file mode 100644
+index 0000000..28d02e4
+--- /dev/null
++++ b/examples/typescript/viewer/tests/pcm-capture-worklet.test.ts
+@@ -0,0 +1,39 @@
++import { expect, test, vi } from "vitest";
++
++const RENDER_QUANTUM = 128;
++
++interface Processor {
++  process(inputs: Float32Array[][]): boolean;
++}
++
++test("the microphone worklet keeps sending chunks after the first", async () => {
++  const sent: ArrayBuffer[] = [];
++  let Registered: (new () => Processor) | undefined;
++  vi.stubGlobal("sampleRate", 16_000);
++  vi.stubGlobal(
++    "AudioWorkletProcessor",
++    class {
++      port = {
++        // WHY: A real transfer empties the sender's array, which is what broke the second chunk.
++        postMessage: (buffer: ArrayBuffer, transfer: ArrayBuffer[]) =>
++          sent.push(structuredClone(buffer, { transfer })),
++      };
++    },
++  );
++  vi.stubGlobal("registerProcessor", (_name: string, processor: never) => {
++    Registered = processor;
++  });
++  await import("../src/features/agent/pcm-capture-worklet.js");
++  if (Registered === undefined) throw new Error("No processor registered");
++  const processor = new Registered();
++
++  const block = new Float32Array(RENDER_QUANTUM).fill(0.5);
++  for (let index = 0; index < (3 * 1600) / RENDER_QUANTUM + 1; index += 1)
++    processor.process([[block]]);
++
++  expect(sent.map((chunk) => chunk.byteLength)).toEqual([3200, 3200, 3200]);
++  expect(new Int16Array(sent[2] ?? new ArrayBuffer(0))[0]).toBe(
++    Math.trunc(0.5 * 0x7fff),
++  );
++  vi.unstubAllGlobals();
 +});
 diff --git a/examples/typescript/viewer/tests/task-thread.test.ts b/examples/typescript/viewer/tests/task-thread.test.ts
 new file mode 100644
