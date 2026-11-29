@@ -1,0 +1,17 @@
+# ONNX policy settings for a single SO-101 with the TPU gripper and wrist camera.
+# Supply a compatible ONNX model at the configured path.
+controller = "policy"
+
+[policy]
+# Operating choices for this policy, not defaults for other arms/controllers.
+reach_deadline_seconds = 8.0
+settle_dwell_seconds = 0.1
+settled_velocity_radians_per_second = 0.15
+preview_lag_seconds = 0.05
+# The model's action step: how far ahead of the measured joint it may set a target.
+# The tracking guard allows this much on top of the [tracking] margins.
+max_target_lead_radians = 0.12
+onnx = ".cache/so101-policy-assets/policy.onnx"
+max_joint_speed = 2.5
+position_tolerance_meters = 0.02
+orientation_tolerance_radians = 0.1

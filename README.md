@@ -1,43 +1,136 @@
-# Argonomy
+<h1 align="center">Argonomy</h1>
 
-Our entry for the Hebbian x Gemini Robotics and Physical AI Hackathon 2026 (Singapore, 29 November 2026).
+<p align="center">
+  <b>Memory, steering and follow-up for robot agents on Hebbian RUA.</b><br>
+  You talk to the robot, and it gets better at the job.
+</p>
 
-Argonomy adds three things to a robot agent built on [Hebbian RUA](https://github.com/Hebbian-Robotics/rua): memory between runs, steering while it moves, and follow-up requests. You talk to the robot, and it gets better at the job.
+<p align="center">
+  RUA 0.1.11 &nbsp;·&nbsp; Gemini 4 &nbsp;·&nbsp; SO-101 &nbsp;·&nbsp; 221 tests passing &nbsp;·&nbsp; MIT
+</p>
 
-RUA's example viewer says these are out of its scope: "Multi-turn user prompting, steering an active run with additional instructions, and memory between runs". We built them into that viewer and its agent loop.
+<p align="center">
+  <a href="#results">Results</a> &nbsp;|&nbsp;
+  <a href="#quick-start">Quick start</a> &nbsp;|&nbsp;
+  <a href="#how-it-works">How it works</a> &nbsp;|&nbsp;
+  <a href="#status">Status</a> &nbsp;|&nbsp;
+  <a href="docs/WHY.md">Design notes</a>
+</p>
 
-## What it does
-| Addition | How it works |
-|----------|--------------|
-| Memory between runs | When the agent finishes, it can report up to five lessons. They are kept in `lessons.json` beside the run history and shown at the top of every observation in later runs. Each lesson can be switched off. You can add your own advice. |
-| Steering in flight | A message to an active run stops the arm, discards the command the model was about to run, and shows the model the message. Saying or typing "stop" takes RUA's existing stop path. |
-| Follow-up | A message after a run starts a new run that is told the earlier task and how it ended. |
-| Voice | A hold-to-talk button turns speech into text in the browser. It goes down the same path as typing. |
-| Growing with the user | Each lesson keeps a track record: the runs it was part of and how many completed. Corrections you make mid-run are turned into lessons. It all lives in a plain file you own. |
-| Measuring it | One switch runs a task with no lessons. Each run records turns, time, lessons used and messages, and the panel shows the last runs side by side. |
+<table>
+<tr><th>RUA 0.1.11 as shipped</th><th>With Argonomy</th></tr>
+<tr>
+<td valign="top"><img src="docs/img/before-panel.jpg" alt="RUA's task panel as shipped: a task box and the line Each task starts a new run; history is not carried over" width="360"></td>
+<td valign="top"><img src="docs/img/after-panel.png" alt="The task panel with Argonomy: blocks for talking to the robot, lessons kept between runs with a switch beside each, and runs compared" width="360"></td>
+</tr>
+</table>
 
-Why this should make runs faster and more accurate with no training, what to measure, and the demo tasks: [docs/WHY.md](docs/WHY.md).
+RUA's example viewer states its own limits: "Multi-turn user prompting, steering an active run with additional instructions, and memory between runs are outside the example's scope." Argonomy adds all three to RUA's viewer and agent loop, as one patch. Built at the Hebbian x Gemini Robotics and Physical AI Hackathon, Singapore, 29 November 2026.
 
-## Run it
+## What it adds
+| Capability | What happens |
+|------------|--------------|
+| **Memory between runs** | When the agent finishes it reports up to five lessons. They are kept in `lessons.json` and sent, once, at the start of every later run. |
+| **Steering in flight** | Say or type a correction while the arm moves. The arm stops, the command the model had already chosen is refused, and the run carries on with your message in front of the model. |
+| **Follow-up** | After a run, say "now put it back". The new run is told the earlier task and how it ended. |
+| **Operator control** | Every lesson is readable, has its own switch and a track record of the runs it was in. One switch turns all lessons off. You can add your own advice in one line. |
+| **Measurement** | Every run records turns, seconds, lessons used and corrections. The panel draws turns with lessons against without. |
+| **Voice** | Hold to talk for input. Optionally, lessons and replies are read aloud. |
+
+The panel uses the viewer's own blocks, fonts and components. Nothing in RUA's interface is removed. One line of its text is changed: "Each task starts a new run; history is not carried over" now says that lessons are.
+
+## Results
+Measured on 29 November 2026, 15:05 to 15:15 SGT, through the patched viewer with `gemini-4-neon` at low reasoning effort. The arm was **RUA's no-physics stand-in with no camera**, so these show the software path working with a real model. They say nothing yet about a physical arm.
+
+**Lessons cut model turns on a repeated task.** Task: raise the gripper 50 mm, lower it back, finish. Runs alternated with lessons on and off.
+
+| | Runs | Completed | Avg turns | Avg seconds | Avg input tokens | Avg output tokens |
+|---|---|---|---|---|---|---|
+| With lessons | 3 | 3 | 2.0 | 20.2 | 10,572 | 676 |
+| Without lessons | 3 | 3 | 3.0 | 26.5 | 16,733 | 1,264 |
+
+Three runs each is too few to claim a rate. Every run with lessons took 2 turns and every run without took 3.
+
+| Check | What happened |
+|-------|---------------|
+| Advice reaches the model | Advice: "Always begin your final answer with the word READY." With lessons on, the reply began "READY." With lessons off, it did not. |
+| The agent writes useful lessons | After its first motion run it wrote: "Execute both the raise to [391.4, 0, 276.5] mm and the return to [391.4, 0, 226.5] mm in a single two-step action_sequence". The next run did exactly that. |
+| Steering | During a five-repeat task we sent "Change of plan: stop the raising and lowering. Open the gripper fully instead, then finish." Reply: "Followed the operator's updated instruction". Gripper read 1.0 afterwards. |
+| Follow-up | Then "Now close it again." with no other context. Reply: "Closed the gripper". Gripper read 0.0. |
+| Track record | The advice lesson showed "in 1 run, 1 completed" after its run. |
+
+**A weakness the runs exposed:** the agent wrote a near-identical lesson after most runs, so six runs left eight agent lessons. Only exact duplicates are skipped today.
+
+Reproduce the table from your own runs:
+```sh
+python3 scripts/compare_runs.py rua-checkout/.agent-runs --task "Raise the gripper"
+```
+
+## Quick start
 Needs git, Node 22.22 or newer, pnpm and [uv](https://docs.astral.sh/uv/).
 
 ```sh
-scripts/setup_rua.sh
+scripts/setup_rua.sh          # clones RUA 0.1.11, applies rua/argonomy.patch, builds the viewer
 ```
-This clones RUA v0.1.11 into `rua-checkout/`, applies `rua/argonomy.patch`, and builds the viewer. It then prints the two commands to start the station and the viewer. Open http://127.0.0.1:8793/viewer/ and scroll the right panel to "Talk to the robot".
 
-A model key (Gemini) goes into the viewer's Settings. Setting up a real arm and cameras is covered by Hebbian's [getting-started guide](https://github.com/Hebbian-Robotics/rua/blob/v0.1.11/docs/getting-started.md).
+| Then | Command |
+|------|---------|
+| Station, real arm | See Hebbian's [getting-started guide](https://github.com/Hebbian-Robotics/rua/blob/v0.1.11/docs/getting-started.md) |
+| Station, no arm | `uvx --from hebbian-rua==0.1.11 rua serve --profile so101-sim-only-no-real-arm --no-physics-stand-in --local-only-no-remote-cameras --no-recording` |
+| Viewer | `cd rua-checkout && pnpm start:viewer`, then open http://127.0.0.1:8793/viewer/ |
+| Model key | Paste a Gemini key in the viewer's Settings, or put `GEMINI_API_KEY=` in `rua-checkout/.env` |
 
-If `pnpm install` fails with "Failed to switch pnpm", the pinned pnpm did not finish installing itself. Run `node install.js` inside `~/Library/pnpm/.tools/pnpm/12.16.1/node_modules/pnpm` and try again.
+Scroll the right panel to "Talk to the robot". If `pnpm install` fails with "Failed to switch pnpm", run `node install.js` inside `~/Library/pnpm/.tools/pnpm/12.16.1/node_modules/pnpm` and try again.
 
-## Tests
-```sh
-cd rua-checkout && pnpm test:viewer
+## How it works
+Everything sits inside RUA's example viewer and agent loop. Nothing new runs beside it.
+
+```mermaid
+flowchart TB
+    OP(["Operator: voice or text"]) --> PANEL["Operator panel in RUA's viewer"]
+    PANEL -->|"message to a run"| RM["Run manager"]
+    PANEL <-->|"read, add, switch"| LS[("lessons.json")]
+    RM --> LOOP["Agent loop"]
+    LS -->|"lessons that are on, sent once"| LOOP
+    LOOP <-->|"turns"| GEM["Gemini 4"]
+    LOOP -->|"robot tools"| ST["RUA station"]
+    ST --> ARM["SO-101 arm"]
+    LOOP -->|"finish reports lessons"| LS
 ```
-Last run on 29 Nov 2026: 219 passed. That is RUA's own 207 tests plus 12 of ours, in `examples/typescript/agent/tests/operator-memory.test.ts` and `examples/typescript/viewer/server/tests/lessons.test.ts`. They use a scripted model and a scripted station. No key, no arm.
 
-## What the patch changes
-All paths are under `examples/typescript/` in RUA.
+Steering reuses two things RUA already had: an arm can be stopped without holding control, and the loop already recovers from an interruption. An operator message is treated as one.
+
+```mermaid
+sequenceDiagram
+    participant O as Operator
+    participant V as Viewer server
+    participant L as Agent loop
+    participant G as Gemini 4
+    participant S as RUA station
+    L->>G: observation
+    G-->>L: move command
+    L->>S: run it
+    O->>V: "guard on your right, go left"
+    V->>L: operator message
+    L->>S: stop the arm
+    Note over L: a command chosen before the message is refused
+    L->>G: fresh observation, message on top
+    G-->>L: new command
+    L->>S: run it
+```
+
+### API added to the viewer server
+| Route | Does |
+|-------|------|
+| `GET /api/lessons` | Lists every lesson with its switch and track record |
+| `POST /api/lessons` | Adds operator advice |
+| `POST /api/lessons/:id` | Switches one lesson on or off |
+| `POST /api/runs/:id/messages` | Steers an active run |
+| `POST /api/runs` with `followUpOf` | Starts a follow-up run |
+| `POST /api/runs` with `useLessons: false` | Runs with no lessons, for comparison |
+
+### Files the patch touches
+All paths are under `examples/typescript/` in RUA. 20 files, 1,479 lines added, 25 removed, no new dependencies.
 
 | File | Change |
 |------|--------|
@@ -48,27 +141,67 @@ All paths are under `examples/typescript/` in RUA.
 | `viewer/server/src/run-manager.ts` | Loads active lessons into a run, stores new ones, `say()` for steering, `followUpOf`, `useLessons`, per-run memory figures |
 | `viewer/server/src/server.ts` | `GET` and `POST /api/lessons`, `POST /api/lessons/:id`, `POST /api/runs/:id/messages` |
 | `viewer/shared/run-api.ts` | Schemas for the above |
-| `viewer/src/features/agent/operator-panel.tsx` | New. Message box, hold to talk, lessons list with switches, a switch for all lessons, runs compared. |
+| `viewer/src/features/agent/operator-panel.tsx` | New. Three blocks in the same style as the viewer's Run options: talk to the robot, lessons, runs compared. |
+| `viewer/src/features/agent/task-thread.tsx` | Operator messages and written lessons appear in the run thread |
 | `viewer/src/features/agent/agent-control.tsx`, `use-agent-run.ts`, `agent-api.ts` | Wire the panel in |
+| `viewer/web/index.html` | Allow local camera previews |
 
-## What is real, what is simulated
-| Part | Status on 29 Nov 2026, 12:00 SGT |
+## Tests
+```sh
+cd rua-checkout && pnpm test:viewer
+```
+221 pass in 3.7 s: RUA's own 207 plus 14 of ours. They use a scripted model and a scripted station, so they need no key and no arm.
+
+| Our tests cover | File |
+|-----------------|------|
+| Lessons reach the system prompt once, and `finish` reports new ones | `operator-memory.test.ts` |
+| A follow-up run is told about the run before it | `operator-memory.test.ts` |
+| A message sent while the model is thinking cancels its command and is shown to it | `operator-memory.test.ts` |
+| Each operator message forces one fresh observation | `operator-memory.test.ts` |
+| A lesson from one run reaches the next, until it is switched off | `lessons.test.ts` |
+| A run with lessons off gets none, and each run records what memory gave it | `lessons.test.ts` |
+| Each lesson keeps a track record of uses and completions | `lessons.test.ts` |
+| Operator advice is used like any other lesson | `lessons.test.ts` |
+| A message to a run that has ended is refused | `lessons.test.ts` |
+| Lessons on disk survive a restart, skip duplicates and remember their switch | `lessons.test.ts` |
+| The thread shows the task, the operator's message, the reply and the lesson in order | `task-thread.test.ts` |
+| A run with no messages and no lessons reads as before | `task-thread.test.ts` |
+
+## Status
+| Part | State on 29 Nov 2026, 15:15 SGT |
 |------|-----------------------------------|
-| Lessons, steering, follow-up in RUA's agent and viewer server | Real code. Tested with a scripted model and station. |
-| Operator panel in the viewer | Real. Opened in a browser, a lesson added from the page. |
-| Hold to talk | Written. Not yet tried with a microphone. |
-| A run with Gemini | Not yet done |
-| A run on a real SO-101 with cameras | Not yet done. So far only RUA's no-physics stand-in arm. |
+| Memory, steering, follow-up | Working with `gemini-4-neon` on RUA's stand-in arm. See [Results](#results). |
+| Operator panel | Working in the browser |
+| A run on a physical SO-101 with cameras | Not yet done |
+| Hold to talk, read aloud | Written. Not yet tried with a microphone or speakers. |
+| Turns bars and the New mark in the panel | Written. Not yet looked at with real runs on screen. |
+| Our own follower arm | Motors numbered and calibrated, but it cannot be enabled: its base motor runs away when powered. See [docs/ARM.md](docs/ARM.md). |
 
-## Also in this repo
-`argonomy/`, `run.py`, `web/` and `tests/test_argonomy.py` are an earlier Python prototype of the same behaviour on a fake table. Run `python3 tests/test_argonomy.py` and `python3 run.py`. It is kept as a reference and is not part of the demo.
+### Known limits
+- Near-duplicate lessons pile up. Only exact repeats are skipped, and there is no cap on how many are sent.
+- Every operator message stops the arm, even one that does not change the plan.
+- A follow-up carries the previous task and its last line, not its whole plan.
+- The new routes are as open as RUA's own run routes. Keep the viewer on a trusted network.
 
-## Stack
-| Piece | Use |
-|-------|-----|
-| SO-101 arm | The robot |
-| Hebbian RUA v0.1.11 | Station, robot tools, viewer and agent loop that we extend |
-| Gemini 4 | The model that drives the agent |
+## Repository
+| Path | What |
+|------|------|
+| `rua/argonomy.patch` | The whole extension, as one patch on RUA 0.1.11 |
+| `scripts/setup_rua.sh` | Clone RUA, apply the patch, build the viewer |
+| `scripts/compare_runs.py` | Turns, seconds and tokens with and without lessons, from saved runs |
+| `scripts/station_7v4.sh`, `scripts/motors.py`, `arm-configs/` | Our 7.4 V arm: station start, motor numbering, calibration |
+| `docs/WHY.md` | Gaps addressed, before and after row by row, the path to robot skills, what to measure |
+| `docs/ARM.md` | Our arm: setup, fixes and the open base motor fault |
+| `loops/`, `docs/LOOPS.md` | Loops workbench: a studio for comparing agent loops on one arm, with a phone camera over LiveKit |
+| `HABIT-policy-training/` | Pinned submodule: training code for the HABIT dataset |
+| `argonomy/`, `run.py`, `web/`, `tests/` | An early Python prototype of the same behaviour on a fake table. Not part of the demo. |
+
+## Next steps
+None of this is built yet.
+
+- Group lessons into named skills, one per job, loaded only when relevant, and merge near-duplicates.
+- Save the working action sequence as a program, which RUA can already compile and move between arms.
+- Send the patch to Hebbian as a pull request.
 
 ## License
 MIT. See [LICENSE](LICENSE). RUA is MIT licensed by Hebbian Robotics.

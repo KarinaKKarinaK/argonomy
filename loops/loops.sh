@@ -29,6 +29,7 @@
 # GUARD (1/0: stop the arms while a person is near; default on for coworker), GUARD_CAMERA, GUARD_MODEL,
 # LIVEKIT (1/0; default 1 when LIVEKIT_URL is in the environment or .env, or `lk cloud auth` was run:
 #   the station then streams through LiveKit, which phone cameras need), PHONES (phone labels, comma-separated).
+# CAMERA (one camera name: wrist, left_wrist, phone_<label>...) narrows a run to that single camera.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -166,8 +167,14 @@ cmd_station() {
   if up "$STATION_URL/state"; then echo "station already up: $(arm_line)"; return; fi
   # macOS renumbers cameras between starts, so find each camera by name each time.
   local flags=() line listing
-  listing="$(camera_flags)" || exit 1
-  while IFS= read -r line; do [ -n "$line" ] && flags+=("$line"); done <<<"$listing"
+  if listing="$(camera_flags)"; then
+    while IFS= read -r line; do [ -n "$line" ] && flags+=("$line"); done <<<"$listing"
+  elif livekit_on; then
+    echo "starting with phone cameras only" >&2
+    flags=(--camera "wrist=none")
+  else
+    exit 1
+  fi
   [ "${#flags[@]}" -gt 0 ] || { echo "no cameras resolved (CAMERAS)" >&2; exit 1; }
   if [ -n "${PROFILE:-}" ]; then
     [ -f "$PROFILE" ] || { echo "no profile at $PROFILE (./loops.sh profile2 makes a two-arm one)" >&2; exit 1; }
@@ -180,8 +187,9 @@ cmd_station() {
     echo "local cameras only (no LiveKit settings found; phone cameras need LIVEKIT_URL etc. in .env)"
   fi
   echo "starting the station (${flags[*]}), log: $STATE/station.log"
-  (cd "$(viewer_dir stock)" && nohup uvx --from "hebbian-rua==$RUA_VERSION" rua serve \
-     "${flags[@]}" >"$STATE/station.log" 2>&1 &)
+  # station_env.py passes the LIVEKIT_* settings from .env to the station.
+  (cd "$(viewer_dir stock)" && nohup python3 -I "$HERE/station_env.py" uvx --from "hebbian-rua==$RUA_VERSION" rua serve \
+     --no-recording "${flags[@]}" >"$STATE/station.log" 2>&1 &)
   wait_for "$STATION_URL/state" 60 station
   echo "station up: $(arm_line)"
 }
@@ -221,8 +229,15 @@ cmd_run() {
     echo "a viewer agent run is going; stop it first (both would drive the arm)" >&2; exit 1
   fi
   local cameras=() name
+  if [ -n "${CAMERA:-}" ]; then
+    [[ "$CAMERA" =~ ^[a-z0-9_]{1,40}$ ]] || { echo "invalid camera name: $CAMERA" >&2; exit 2; }
+  fi
   if [ "${SIM:-0}" != 0 ]; then
-    cameras=(--camera none); echo "SIM=${SIM}: the no-physics stand-in, no cameras, no hardware"
+    local camera="${CAMERA:-none}"
+    [ "$camera" = wrist ] && camera=none
+    cameras=(--camera "$camera"); echo "SIM=${SIM}: the no-physics stand-in, camera $camera, no hardware"
+  elif [ -n "${CAMERA:-}" ]; then
+    cameras=(--camera "$CAMERA")
   else
     while IFS= read -r name; do cameras+=(--camera "${name%%=*}"); done <<<"$(camera_specs)"
     local phone
@@ -245,10 +260,12 @@ cmd_run() {
 
 cmd_sim() {
   if up "$SIM_URL/state"; then echo "stand-in arm already up on $SIM_URL"; return; fi
-  echo "starting RUA's no-physics stand-in arm (no hardware), log: $STATE/sim-station.log"
-  (cd "$(viewer_dir stock)" && nohup uvx --from "hebbian-rua==$RUA_VERSION" rua serve \
-     --profile so101-sim-only-no-real-arm --no-physics-stand-in --local-only-no-remote-cameras \
-     --no-recording --http-address 127.0.0.1:8892 --media-address 127.0.0.1:8881 \
+  local media=(--local-only-no-remote-cameras) how="local cameras only"
+  if livekit_on; then media=(); how="with LiveKit, so phone cameras work"; fi
+  echo "starting RUA's no-physics stand-in arm ($how; no hardware), log: $STATE/sim-station.log"
+  (cd "$(viewer_dir stock)" && nohup python3 -I "$HERE/station_env.py" uvx --from "hebbian-rua==$RUA_VERSION" rua serve \
+     --profile so101-sim-only-no-real-arm --no-physics-stand-in ${media[@]+"${media[@]}"} \
+     --no-recording --camera wrist=none --http-address 127.0.0.1:8892 --media-address 127.0.0.1:8881 \
      >"$STATE/sim-station.log" 2>&1 &)
   wait_for "$SIM_URL/state" 60 "stand-in station"
   echo "stand-in arm up on $SIM_URL; run loops against it with SIM=1"

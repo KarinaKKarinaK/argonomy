@@ -690,7 +690,7 @@ index 66c22c5..fb75933 100644
  await manager.open();
  
 diff --git a/examples/typescript/viewer/server/src/run-manager.ts b/examples/typescript/viewer/server/src/run-manager.ts
-index a2914b7..045290f 100644
+index a2914b7..2322dbf 100644
 --- a/examples/typescript/viewer/server/src/run-manager.ts
 +++ b/examples/typescript/viewer/server/src/run-manager.ts
 @@ -7,6 +7,7 @@ import {
@@ -776,7 +776,7 @@ index a2914b7..045290f 100644
      return started;
    }
  
-@@ -152,6 +179,24 @@ export class RunManager {
+@@ -152,6 +179,28 @@ export class RunManager {
      return stopping;
    }
  
@@ -788,6 +788,10 @@ index a2914b7..045290f 100644
 +    this.appendLine(entry, `Operator: ${text}`);
 +    entry.run = {
 +      ...entry.run,
++      messages: [
++        ...(entry.run.messages ?? []),
++        { text, at: this.options.now() },
++      ],
 +      memory: {
 +        lessonsUsed: entry.run.memory?.lessonsUsed ?? 0,
 +        lessonsWritten: entry.run.memory?.lessonsWritten ?? 0,
@@ -801,7 +805,7 @@ index a2914b7..045290f 100644
    current(): Run | null {
      return this.activeRun()?.run ?? this.history()[0] ?? null;
    }
-@@ -195,6 +240,7 @@ export class RunManager {
+@@ -195,6 +244,7 @@ export class RunManager {
      const entry: LiveRun = {
        run,
        abort: new AbortController(),
@@ -809,7 +813,7 @@ index a2914b7..045290f 100644
        finished: null,
        lifecycle,
        listeners: new Set(),
-@@ -252,11 +298,32 @@ export class RunManager {
+@@ -252,11 +302,32 @@ export class RunManager {
      entry: LiveRun,
      request: RunnableRequest,
      apiKey: string,
@@ -842,7 +846,7 @@ index a2914b7..045290f 100644
        outcome = await runAgent(
          {
            runId: entry.run.id,
-@@ -280,11 +347,14 @@ export class RunManager {
+@@ -280,11 +351,14 @@ export class RunManager {
            inferenceMode,
            onInterruption: "wait_for_approval",
            record: false,
@@ -857,7 +861,7 @@ index a2914b7..045290f 100644
            onEvent: (event) => this.appendLine(entry, event.line),
            ...(this.options.openConversation === undefined
              ? {}
-@@ -298,9 +368,35 @@ export class RunManager {
+@@ -298,9 +372,35 @@ export class RunManager {
          cause: error,
        };
      }
@@ -1166,7 +1170,7 @@ index 0000000..23162bf
 +  }
 +});
 diff --git a/examples/typescript/viewer/shared/run-api.ts b/examples/typescript/viewer/shared/run-api.ts
-index 5b75774..e457c05 100644
+index 5b75774..e304069 100644
 --- a/examples/typescript/viewer/shared/run-api.ts
 +++ b/examples/typescript/viewer/shared/run-api.ts
 @@ -38,6 +38,10 @@ export const runRequestSchema = z.object({
@@ -1180,10 +1184,12 @@ index 5b75774..e457c05 100644
    settings: z.object({
      provider: providerSchema,
      model: z.string().trim().min(1),
-@@ -97,6 +101,14 @@ export const runSchema = z.object({
+@@ -97,6 +101,16 @@ export const runSchema = z.object({
    phase: runPhaseSchema,
    output: z.array(z.string()),
    persistenceError: z.string().optional(),
++  // Operator messages sent while the run was active, with the server time in milliseconds.
++  messages: z.array(z.object({ text: z.string(), at: z.number() })).optional(),
 +  // What memory and the operator contributed to this run.
 +  memory: z
 +    .object({
@@ -1195,7 +1201,7 @@ index 5b75774..e457c05 100644
    usage: z
      .object({
        run_id: z.string(),
-@@ -112,6 +124,7 @@ export type Run = z.infer<typeof runSchema>;
+@@ -112,6 +126,7 @@ export type Run = z.infer<typeof runSchema>;
  export type RunPhase = z.infer<typeof runPhaseSchema>;
  
  export const currentRunSchema = runSchema.nullable();
@@ -1203,7 +1209,7 @@ index 5b75774..e457c05 100644
  export const modelProvidersSchema = z.array(
    z.object({
      provider: providerSchema,
-@@ -137,6 +150,26 @@ export type RunEvent = z.infer<typeof runEventSchema>;
+@@ -137,6 +152,26 @@ export type RunEvent = z.infer<typeof runEventSchema>;
  
  export const errorBodySchema = z.object({ detail: z.string() });
  
@@ -1332,25 +1338,17 @@ index f6ee017..c6f5e0a 100644
        {!settingsLocked &&
 diff --git a/examples/typescript/viewer/src/features/agent/operator-panel.tsx b/examples/typescript/viewer/src/features/agent/operator-panel.tsx
 new file mode 100644
-index 0000000..512c008
+index 0000000..5d16e36
 --- /dev/null
 +++ b/examples/typescript/viewer/src/features/agent/operator-panel.tsx
-@@ -0,0 +1,413 @@
+@@ -0,0 +1,520 @@
 +// WHY: The operator's side of a run. A message during a run steers it, a message after a run
 +// starts a follow-up that knows the last one, and lessons kept between runs can be switched off.
++// Each section is a `control-options` block, the same element the viewer uses for Run options.
 +
-+import {
-+  HistoryIcon,
-+  LightbulbIcon,
-+  MessageSquareIcon,
-+  MicIcon,
-+  PlusIcon,
-+  SendIcon,
-+} from "lucide-react";
 +import { useEffect, useRef, useState } from "react";
 +import { Badge } from "@/components/ui/badge.js";
 +import { Button } from "@/components/ui/button.js";
-+import { Card, CardContent } from "@/components/ui/card.js";
 +import { Input } from "@/components/ui/input.js";
 +import { Switch } from "@/components/ui/switch.js";
 +import {
@@ -1365,9 +1363,13 @@ index 0000000..512c008
 +import type { useAgentRun } from "./use-agent-run.js";
 +
 +const LESSON_POLL_MILLISECONDS = 3000;
++const NEW_LESSON_HIGHLIGHT_MILLISECONDS = 8000;
 +const STOP_WORDS = /^(stop|halt|freeze)[.!]*$/i;
 +const RUNS_SHOWN = 6;
 +const UNPROVEN_AFTER_RUNS = 3;
++const LARGE_TEXT_ZOOM = 1.35;
++const SPEAK_PREFERENCE = "rua.viewer.operator.speak";
++const LARGE_TEXT_PREFERENCE = "rua.viewer.operator.large-text";
 +
 +interface SpeechResult {
 +  results: ArrayLike<ArrayLike<{ transcript: string }>>;
@@ -1393,6 +1395,91 @@ index 0000000..512c008
 +  return Recognizer ? new Recognizer() : null;
 +}
 +
++function savedPreference(name: string): boolean {
++  try {
++    return localStorage.getItem(name) === "on";
++  } catch {
++    return false;
++  }
++}
++
++function usePreference(name: string): [boolean, (on: boolean) => void] {
++  const [on, setOn] = useState(() => savedPreference(name));
++  return [
++    on,
++    (next) => {
++      setOn(next);
++      try {
++        localStorage.setItem(name, next ? "on" : "off");
++      } catch {
++        // WHY: A blocked store only loses the preference on reload.
++      }
++    },
++  ];
++}
++
++function speak(text: string): void {
++  if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
++  window.speechSynthesis.speak(new SpeechSynthesisUtterance(text));
++}
++
++function runSeconds(run: Run): number | null {
++  if (run.phase.state !== "ended" || run.phase.startedAt === null) return null;
++  return Math.round((run.phase.endedAt - run.phase.startedAt) / 1000);
++}
++
++function plural(count: number, noun: string): string {
++  return `${count} ${noun}${count === 1 ? "" : "s"}`;
++}
++
++// What memory and the operator contributed to one run, in words.
++function whatChanged(run: Run): string {
++  const memory = run.memory;
++  if (memory === undefined) return "No memory figures";
++  const parts = [
++    memory.lessonsUsed > 0
++      ? `used ${plural(memory.lessonsUsed, "lesson")}`
++      : "no lessons",
++  ];
++  if (memory.operatorMessages > 0)
++    parts.push(plural(memory.operatorMessages, "correction"));
++  if (memory.lessonsWritten > 0)
++    parts.push(`wrote ${plural(memory.lessonsWritten, "lesson")}`);
++  if (run.request.followUpOf !== undefined) parts.push("follow-up");
++  return parts.join(", ");
++}
++
++function averageTurns(runs: Run[]): number | null {
++  const turns = runs.flatMap((run) =>
++    run.phase.state === "ended" && run.usage ? [run.usage.turns] : [],
++  );
++  if (turns.length === 0) return null;
++  return turns.reduce((sum, value) => sum + value, 0) / turns.length;
++}
++
++function TurnsBar({
++  label,
++  turns,
++  longest,
++}: {
++  label: string;
++  turns: number;
++  longest: number;
++}) {
++  return (
++    <div className="grid grid-cols-[7rem_minmax(0,1fr)_2.5rem] items-center gap-2 text-xs">
++      <span>{label}</span>
++      <div className="h-2 rounded-full bg-border">
++        <div
++          className="h-2 rounded-full bg-primary"
++          style={{ width: `${Math.max(4, (turns / longest) * 100)}%` }}
++        />
++      </div>
++      <span className="text-right tabular-nums">{turns.toFixed(1)}</span>
++    </div>
++  );
++}
++
 +export function OperatorPanel({
 +  agent,
 +  onStartRun,
@@ -1414,8 +1501,14 @@ index 0000000..512c008
 +  const recognizer = useRef<SpeechRecognizer | null>(null);
 +  const [lessons, setLessons] = useState<Lesson[]>([]);
 +  const [history, setHistory] = useState<Run[]>([]);
++  const [fresh, setFresh] = useState<ReadonlySet<string>>(new Set());
++  const known = useRef<Set<string> | null>(null);
++  const spokenRun = useRef<string | null>(null);
++  const [speakAloud, setSpeakAloud] = usePreference(SPEAK_PREFERENCE);
++  const [largeText, setLargeText] = usePreference(LARGE_TEXT_PREFERENCE);
 +  const active = isRunActive(run);
 +  const reachable = agent.status === "reachable";
++
 +  // WHY: Lessons arrive when a run ends, so poll while the agent server is reachable.
 +  useEffect(() => {
 +    if (!reachable) return;
@@ -1424,6 +1517,8 @@ index 0000000..512c008
 +      Promise.all([agentApi.lessons(baseUrl), agentApi.history(baseUrl)]).then(
 +        ([kept, runs]) => {
 +          if (cancelled) return;
++          // INVARIANT: Lessons present at the first load are not new.
++          known.current ??= new Set(kept.map((lesson) => lesson.id));
 +          setLessons(kept);
 +          setHistory(runs);
 +        },
@@ -1436,6 +1531,45 @@ index 0000000..512c008
 +      clearInterval(timer);
 +    };
 +  }, [baseUrl, reachable]);
++
++  // WHY: A lesson that appears after the first load is new. Mark it, and say it if asked to.
++  useEffect(() => {
++    if (known.current === null) return;
++    const arrived = lessons.filter((lesson) => !known.current?.has(lesson.id));
++    if (arrived.length === 0) return;
++    for (const lesson of arrived) known.current.add(lesson.id);
++    setFresh((previous) => new Set([...previous, ...arrived.map((l) => l.id)]));
++    if (speakAloud)
++      for (const lesson of arrived)
++        if (lesson.by === "agent") speak(`Lesson learned. ${lesson.text}`);
++    const timer = setTimeout(
++      () =>
++        setFresh((previous) => {
++          const remaining = new Set(previous);
++          for (const lesson of arrived) remaining.delete(lesson.id);
++          return remaining;
++        }),
++      NEW_LESSON_HIGHLIGHT_MILLISECONDS,
++    );
++    return () => clearTimeout(timer);
++  }, [lessons, speakAloud]);
++
++  // WHY: Say the robot's reply once, when the run it belongs to ends.
++  useEffect(() => {
++    if (run?.phase.state !== "ended") return;
++    if (spokenRun.current === null) {
++      // The run that was already finished when the page opened is not announced.
++      spokenRun.current = run.id;
++      return;
++    }
++    if (spokenRun.current === run.id) return;
++    spokenRun.current = run.id;
++    if (speakAloud && run.phase.response) speak(run.phase.response);
++  }, [run, speakAloud]);
++  useEffect(() => {
++    if (run && run.phase.state !== "ended" && spokenRun.current === null)
++      spokenRun.current = "";
++  }, [run]);
 +
 +  async function attempt(work: () => Promise<unknown>) {
 +    setError("");
@@ -1500,255 +1634,294 @@ index 0000000..512c008
 +  const speechAvailable =
 +    typeof window !== "undefined" &&
 +    ("SpeechRecognition" in window || "webkitSpeechRecognition" in window);
-+
-+  const state = !run ? "none" : active ? "active" : "idle";
-+  const activeLessons = lessons.filter((lesson) => lesson.on).length;
++  const runState = !run ? "No run yet" : active ? "Run active" : "Run ended";
++  const withLessons = averageTurns(
++    history.filter((past) => (past.memory?.lessonsUsed ?? 0) > 0),
++  );
++  const withoutLessons = averageTurns(
++    history.filter((past) => past.memory?.lessonsUsed === 0),
++  );
++  const longest = Math.max(withLessons ?? 0, withoutLessons ?? 0, 1);
 +
 +  return (
-+    <section className="grid min-w-0 gap-3" aria-label="Talk to the robot">
-+      <Card
-+        size="sm"
-+        className={state === "active" ? "ring-2 ring-primary/50" : undefined}
-+      >
-+        <CardContent className="grid gap-2.5">
-+          <div className="flex items-center justify-between gap-2">
-+            <h3 className="flex items-center gap-2 font-semibold">
-+              <MessageSquareIcon className="size-4" aria-hidden="true" />
-+              Talk to the robot
-+            </h3>
-+            <Badge
-+              variant={
-+                state === "active"
-+                  ? "default"
-+                  : state === "idle"
-+                    ? "secondary"
-+                    : "outline"
-+              }
++    <section
++      className="mt-3 grid gap-3"
++      aria-label="Operator"
++      style={largeText ? { zoom: LARGE_TEXT_ZOOM } : undefined}
++    >
++      <details className="control-options" open>
++        <summary>Talk to the robot</summary>
++        <div className="flex items-center justify-between gap-2">
++          <p className="text-xs">{hint}</p>
++          <Badge variant="outline" className="shrink-0">
++            {runState}
++          </Badge>
++        </div>
++        <form
++          className="grid gap-2"
++          onSubmit={(event) => {
++            event.preventDefault();
++            void send(message);
++          }}
++        >
++          <label className="sr-only" htmlFor="operator-message">
++            Message to the robot
++          </label>
++          <Input
++            id="operator-message"
++            value={message}
++            maxLength={LESSON_TEXT_LIMIT}
++            placeholder={active ? "go left" : "now put it back"}
++            disabled={!run}
++            onChange={(event) => setMessage(event.target.value)}
++          />
++          <div className="control-actions justify-end">
++            <Button
++              type="button"
++              variant="outline"
++              disabled={!run || !speechAvailable}
++              aria-pressed={listening}
++              onPointerDown={startListening}
++              onPointerUp={() => recognizer.current?.stop()}
++              onPointerLeave={() => recognizer.current?.stop()}
 +            >
-+              {state === "active"
-+                ? "Steering"
-+                : state === "idle"
-+                  ? "Follow-up"
-+                  : "No run yet"}
-+            </Badge>
-+          </div>
-+          <p className="text-xs text-muted-foreground">{hint}</p>
-+          <form
-+            className="flex min-w-0 gap-2"
-+            onSubmit={(event) => {
-+              event.preventDefault();
-+              void send(message);
-+            }}
-+          >
-+            <label className="sr-only" htmlFor="operator-message">
-+              Message to the robot
-+            </label>
-+            <Input
-+              id="operator-message"
-+              className="min-w-0 flex-1"
-+              value={message}
-+              maxLength={LESSON_TEXT_LIMIT}
-+              placeholder={
-+                active
-+                  ? "e.g. stop and open the gripper"
-+                  : "e.g. now put it back"
-+              }
-+              disabled={!run}
-+              onChange={(event) => setMessage(event.target.value)}
-+            />
++              {speechAvailable
++                ? listening
++                  ? "Listening…"
++                  : "Hold to talk"
++                : "No microphone support"}
++            </Button>
 +            <Button type="submit" disabled={!run || !message.trim()}>
-+              <SendIcon aria-hidden="true" />
 +              {active ? "Steer" : "Follow up"}
 +            </Button>
-+          </form>
-+          <Button
-+            type="button"
-+            variant={listening ? "default" : "outline"}
-+            className="w-full"
-+            disabled={!run || !speechAvailable}
-+            aria-pressed={listening}
-+            onPointerDown={startListening}
-+            onPointerUp={() => recognizer.current?.stop()}
-+            onPointerLeave={() => recognizer.current?.stop()}
-+          >
-+            <MicIcon aria-hidden="true" />
-+            {speechAvailable
-+              ? listening
-+                ? "Listening… release to send"
-+                : "Hold to talk"
-+              : "No microphone support in this browser"}
-+          </Button>
-+          {error && (
-+            <p role="alert" className="text-xs text-destructive">
-+              {error}
-+            </p>
-+          )}
-+        </CardContent>
-+      </Card>
-+
-+      <Card size="sm">
-+        <CardContent className="grid gap-2.5">
-+          <div className="flex items-center justify-between gap-2">
-+            <h3 className="flex items-center gap-2 font-semibold">
-+              <LightbulbIcon className="size-4" aria-hidden="true" />
-+              Lessons
-+              <Badge variant="outline">
-+                {activeLessons}/{lessons.length} on
-+              </Badge>
-+            </h3>
-+            <label
-+              htmlFor="use-lessons"
-+              className="flex items-center gap-2 text-xs text-muted-foreground"
-+            >
-+              Use in next run
-+              <Switch
-+                id="use-lessons"
-+                size="sm"
-+                checked={useLessons}
-+                onCheckedChange={onUseLessonsChange}
-+              />
-+            </label>
 +          </div>
-+          {lessons.length === 0 ? (
-+            <p className="text-xs text-muted-foreground">
-+              None yet. The agent writes them when it finishes a task, and you
-+              can add your own below.
-+            </p>
-+          ) : (
-+            <ul className="m-0 grid list-none gap-1.5 p-0">
-+              {lessons.map((lesson) => {
-+                const unproven =
-+                  lesson.uses >= UNPROVEN_AFTER_RUNS && lesson.completed === 0;
-+                return (
-+                  <li
-+                    key={lesson.id}
-+                    className={`flex items-start gap-2.5 rounded-lg px-2 py-1.5 ${lesson.on ? "bg-muted/60" : "opacity-60"}`}
-+                  >
-+                    <Switch
-+                      size="sm"
-+                      className="mt-0.5 shrink-0"
-+                      aria-label={`Use lesson: ${lesson.text}`}
-+                      checked={lesson.on}
-+                      onCheckedChange={(on) =>
-+                        void attempt(async () =>
-+                          setLessons(
-+                            await agentApi.switchLesson(baseUrl, lesson.id, on),
-+                          ),
-+                        )
-+                      }
-+                    />
-+                    <div className="grid min-w-0 gap-0.5">
-+                      <span className="break-words text-sm">{lesson.text}</span>
-+                      <span className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-+                        {lesson.by}
-+                        {" · "}
-+                        {lesson.uses > 0
-+                          ? `used in ${lesson.uses} ${lesson.uses === 1 ? "run" : "runs"}, ${lesson.completed} completed`
-+                          : "not used yet"}
-+                        {unproven && (
-+                          <Badge variant="destructive">not helping yet</Badge>
-+                        )}
-+                      </span>
-+                    </div>
-+                  </li>
-+                );
-+              })}
-+            </ul>
-+          )}
-+          <form
-+            className="flex min-w-0 gap-2"
-+            onSubmit={(event) => {
-+              event.preventDefault();
-+              const text = advice.trim();
-+              if (!text) return;
-+              setAdvice("");
-+              void attempt(async () =>
-+                setLessons(await agentApi.addLesson(baseUrl, text)),
-+              );
-+            }}
-+          >
-+            <label className="sr-only" htmlFor="operator-advice">
-+              Advice for next time
-+            </label>
-+            <Input
-+              id="operator-advice"
-+              className="min-w-0 flex-1"
-+              value={advice}
-+              maxLength={LESSON_TEXT_LIMIT}
-+              placeholder="Advice for next time"
-+              onChange={(event) => setAdvice(event.target.value)}
++        </form>
++        {error && <p role="alert">{error}</p>}
++        <div className="grid gap-2">
++          <div className="flex items-center justify-between gap-3">
++            <span id="speak-aloud-label">Speak lessons and replies aloud</span>
++            <Switch
++              size="sm"
++              aria-labelledby="speak-aloud-label"
++              checked={speakAloud}
++              onCheckedChange={setSpeakAloud}
 +            />
-+            <Button type="submit" variant="outline" disabled={!advice.trim()}>
-+              <PlusIcon aria-hidden="true" />
-+              Keep
-+            </Button>
-+          </form>
-+        </CardContent>
-+      </Card>
++          </div>
++          <div className="flex items-center justify-between gap-3">
++            <span id="large-text-label">Large text for a big screen</span>
++            <Switch
++              size="sm"
++              aria-labelledby="large-text-label"
++              checked={largeText}
++              onCheckedChange={setLargeText}
++            />
++          </div>
++        </div>
++      </details>
 +
-+      <Card size="sm">
-+        <CardContent className="grid gap-2">
-+          <h3 className="flex items-center gap-2 font-semibold">
-+            <HistoryIcon className="size-4" aria-hidden="true" />
-+            Runs compared
-+          </h3>
-+          {history.length === 0 ? (
-+            <p className="text-xs text-muted-foreground">No runs yet.</p>
-+          ) : (
-+            <ol className="m-0 grid list-none divide-y divide-border p-0">
-+              {history.slice(0, RUNS_SHOWN).map((past) => {
-+                const ended =
-+                  past.phase.state === "ended"
-+                    ? past.phase.outcome.kind
-+                    : past.phase.state;
-+                const seconds = runSeconds(past);
-+                const stats = [
-+                  past.usage?.turns != null
-+                    ? `${past.usage.turns} ${past.usage.turns === 1 ? "turn" : "turns"}`
-+                    : null,
-+                  seconds != null ? `${seconds} s` : null,
-+                  past.memory ? `${past.memory.operatorMessages} msg` : null,
-+                  past.memory ? `${past.memory.lessonsUsed} lessons` : null,
-+                ].filter(Boolean);
-+                return (
-+                  <li key={past.id} className="grid min-w-0 gap-1 py-1.5">
-+                    <div className="flex min-w-0 items-center gap-2">
-+                      <span
-+                        className="min-w-0 flex-1 truncate text-sm"
-+                        title={past.request.task}
-+                      >
-+                        {past.request.task}
-+                      </span>
-+                      <Badge
-+                        variant={
-+                          ended === "completed"
-+                            ? "secondary"
-+                            : ended === "failed"
-+                              ? "destructive"
-+                              : "outline"
-+                        }
-+                      >
-+                        {ended}
-+                      </Badge>
-+                    </div>
-+                    <span className="text-xs text-muted-foreground tabular-nums">
-+                      {stats.join(" · ") || "-"}
++      <details className="control-options" open>
++        <summary>Lessons kept between runs</summary>
++        <div className="flex items-center justify-between gap-3">
++          <span id="use-lessons-label">Use lessons in the next run</span>
++          <Switch
++            size="sm"
++            aria-labelledby="use-lessons-label"
++            checked={useLessons}
++            onCheckedChange={onUseLessonsChange}
++          />
++        </div>
++        {lessons.length === 0 ? (
++          <p className="text-xs">
++            None yet. The agent writes them when it finishes a task, and you can
++            add your own below.
++          </p>
++        ) : (
++          <ul className="m-0 grid list-none gap-2 p-0">
++            {lessons.map((lesson) => (
++              <li
++                key={lesson.id}
++                className={`grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 rounded-lg p-1 transition-shadow ${
++                  fresh.has(lesson.id) ? "ring-2 ring-ring/50" : ""
++                }`}
++              >
++                <Switch
++                  size="sm"
++                  className="mt-0.5"
++                  aria-label={`Use lesson: ${lesson.text}`}
++                  checked={lesson.on}
++                  onCheckedChange={(on) =>
++                    void attempt(async () =>
++                      setLessons(
++                        await agentApi.switchLesson(baseUrl, lesson.id, on),
++                      ),
++                    )
++                  }
++                />
++                <div className="grid min-w-0 gap-0.5">
++                  <span className="break-words">
++                    {lesson.text}{" "}
++                    {fresh.has(lesson.id) && (
++                      <Badge variant="outline">New</Badge>
++                    )}
++                  </span>
++                  <p className="text-xs">
++                    {lesson.by === "agent" ? "Agent" : "Operator"}
++                    {lesson.uses > 0
++                      ? `, in ${plural(lesson.uses, "run")}, ${lesson.completed} completed`
++                      : ", not used yet"}
++                    {lesson.uses >= UNPROVEN_AFTER_RUNS &&
++                    lesson.completed === 0
++                      ? ". Has not helped yet: consider switching it off"
++                      : ""}
++                  </p>
++                </div>
++              </li>
++            ))}
++          </ul>
++        )}
++        <form
++          className="grid grid-cols-[minmax(0,1fr)_auto] gap-2"
++          onSubmit={(event) => {
++            event.preventDefault();
++            const text = advice.trim();
++            if (!text) return;
++            setAdvice("");
++            void attempt(async () =>
++              setLessons(await agentApi.addLesson(baseUrl, text)),
++            );
++          }}
++        >
++          <label className="sr-only" htmlFor="operator-advice">
++            Advice for next time
++          </label>
++          <Input
++            id="operator-advice"
++            value={advice}
++            maxLength={LESSON_TEXT_LIMIT}
++            placeholder="Advice for next time"
++            onChange={(event) => setAdvice(event.target.value)}
++          />
++          <Button type="submit" variant="outline" disabled={!advice.trim()}>
++            Keep
++          </Button>
++        </form>
++      </details>
++
++      <details className="control-options" open>
++        <summary>Runs compared</summary>
++        {history.length === 0 ? (
++          <p className="text-xs">No runs yet.</p>
++        ) : (
++          <>
++            {withLessons !== null && withoutLessons !== null ? (
++              <div className="grid gap-1">
++                <p className="text-xs">Average model turns per finished run</p>
++                <TurnsBar
++                  label="With lessons"
++                  turns={withLessons}
++                  longest={longest}
++                />
++                <TurnsBar
++                  label="Without lessons"
++                  turns={withoutLessons}
++                  longest={longest}
++                />
++              </div>
++            ) : (
++              <p className="text-xs">
++                Run the same task once with lessons and once without to compare
++                turns here.
++              </p>
++            )}
++            <ul className="m-0 grid list-none gap-2 p-0">
++              {history.slice(0, RUNS_SHOWN).map((past) => (
++                <li key={past.id} className="grid gap-0.5">
++                  <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-2">
++                    <span className="truncate" title={past.request.task}>
++                      {past.request.task}
 +                    </span>
-+                  </li>
-+                );
-+              })}
-+            </ol>
-+          )}
-+        </CardContent>
-+      </Card>
++                    <span className="text-xs tabular-nums">
++                      {past.phase.state === "ended"
++                        ? past.phase.outcome.kind
++                        : past.phase.state}
++                      {past.usage
++                        ? `, ${plural(past.usage.turns, "turn")}`
++                        : ""}
++                      {runSeconds(past) !== null
++                        ? `, ${runSeconds(past)} s`
++                        : ""}
++                    </span>
++                  </div>
++                  <p className="text-xs">{whatChanged(past)}</p>
++                </li>
++              ))}
++            </ul>
++          </>
++        )}
++      </details>
 +    </section>
 +  );
 +}
+diff --git a/examples/typescript/viewer/src/features/agent/task-thread.tsx b/examples/typescript/viewer/src/features/agent/task-thread.tsx
+index 8883a5a..1a8fa96 100644
+--- a/examples/typescript/viewer/src/features/agent/task-thread.tsx
++++ b/examples/typescript/viewer/src/features/agent/task-thread.tsx
+@@ -17,6 +17,9 @@ import type { Run } from "../../run-logic.js";
+ import type { TraceSpan } from "../../span-time.js";
+ import { spanStart } from "../../span-time.js";
+ 
++const MILLISECONDS_PER_SECOND = 1000;
++const LESSON_LINE_PREFIX = "Lesson for next time:";
 +
-+function runSeconds(run: Run): number | null {
-+  if (run.phase.state !== "ended" || run.phase.startedAt === null) return null;
-+  return Math.round((run.phase.endedAt - run.phase.startedAt) / 1000);
-+}
+ export function taskMessages(
+   run: Run | null,
+   spans: TraceSpan[],
+@@ -25,9 +28,29 @@ export function taskMessages(
+   const messages: ThreadMessageLike[] = [
+     { id: `${run.id}:prompt`, role: "user", content: run.request.task },
+   ];
++  // WHY: An operator message belongs in the thread where it was said, between the robot's steps.
++  const operatorMessages = [...(run.messages ?? [])].sort(
++    (left, right) => left.at - right.at,
++  );
++  let nextOperatorMessage = 0;
++  const addOperatorMessagesBefore = (seconds: number) => {
++    for (
++      let message = operatorMessages[nextOperatorMessage];
++      message !== undefined && message.at / MILLISECONDS_PER_SECOND <= seconds;
++      message = operatorMessages[nextOperatorMessage]
++    ) {
++      messages.push({
++        id: `${run.id}:operator:${nextOperatorMessage}`,
++        role: "user",
++        content: message.text,
++      });
++      nextOperatorMessage += 1;
++    }
++  };
+   for (const span of [...spans].sort(
+     (left, right) => spanStart(left) - spanStart(right),
+   )) {
++    addOperatorMessagesBefore(spanStart(span));
+     const kind = span.attributes["hebbian.kind"];
+     if (kind === "model") {
+       const summaries = span.attributes["hebbian.reasoning_summaries"];
+@@ -73,6 +96,15 @@ export function taskMessages(
+           : `Task ${run.phase.outcome.kind}.`);
+     messages.push({ id: `${run.id}:result`, role: "assistant", content: text });
+   }
++  addOperatorMessagesBefore(Number.POSITIVE_INFINITY);
++  // WHY: A lesson the run wrote is its last word, so it closes the thread.
++  for (const [index, line] of run.output.entries())
++    if (line.startsWith(LESSON_LINE_PREFIX))
++      messages.push({
++        id: `${run.id}:lesson:${index}`,
++        role: "assistant",
++        content: line,
++      });
+   return messages;
+ }
+ 
 diff --git a/examples/typescript/viewer/src/features/agent/use-agent-run.ts b/examples/typescript/viewer/src/features/agent/use-agent-run.ts
 index f00f050..6929cb8 100644
 --- a/examples/typescript/viewer/src/features/agent/use-agent-run.ts
@@ -1773,6 +1946,64 @@ index f91549f..0f73961 100644
    run: null,
    setRun: () => {},
    browserKey: () => undefined,
+diff --git a/examples/typescript/viewer/tests/task-thread.test.ts b/examples/typescript/viewer/tests/task-thread.test.ts
+new file mode 100644
+index 0000000..b113153
+--- /dev/null
++++ b/examples/typescript/viewer/tests/task-thread.test.ts
+@@ -0,0 +1,52 @@
++import { expect, test } from "vitest";
++import { runSchema } from "../shared/run-api.js";
++import { taskMessages } from "../src/features/agent/task-thread.js";
++
++const run = runSchema.parse({
++  id: "run-1",
++  createdAt: 1000,
++  request: {
++    arm: "arm",
++    task: "Get the watch to the corner",
++    cameras: [],
++    optionalCameras: [],
++    settings: {
++      provider: "gemini",
++      model: "gemini-4-neon",
++      reasoningEffort: "high",
++      inferenceMode: "standard",
++    },
++  },
++  phase: {
++    state: "ended",
++    startedAt: 1000,
++    endedAt: 9000,
++    outcome: { kind: "completed" },
++    response: "Watch delivered",
++  },
++  output: [
++    "Operator: go left",
++    "Watch delivered",
++    "Lesson for next time: Go round the full bottle",
++  ],
++  messages: [{ text: "go left", at: 4000 }],
++});
++
++test("the thread shows the task, the operator's message, the reply and the lesson, in that order", () => {
++  expect(
++    taskMessages(run, []).map((message) => [message.role, message.content]),
++  ).toEqual([
++    ["user", "Get the watch to the corner"],
++    ["assistant", "Watch delivered"],
++    ["user", "go left"],
++    ["assistant", "Lesson for next time: Go round the full bottle"],
++  ]);
++});
++
++test("a run with no operator messages and no lessons reads as before", () => {
++  const plain = { ...run, messages: undefined, output: ["Watch delivered"] };
++  expect(taskMessages(plain, []).map((message) => message.content)).toEqual([
++    "Get the watch to the corner",
++    "Watch delivered",
++  ]);
++});
 diff --git a/examples/typescript/viewer/web/index.html b/examples/typescript/viewer/web/index.html
 index 755238f..803f96b 100644
 --- a/examples/typescript/viewer/web/index.html

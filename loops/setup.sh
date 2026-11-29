@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One-shot setup on a fresh laptop: both RUA viewers, rua_eval, and a .env for the Gemini key.
+# One-shot setup on a fresh laptop: both RUA viewers, rua_eval, and a .env for Gemini and LiveKit keys.
 #
 #   cd loops && ./setup.sh
 #
@@ -7,7 +7,7 @@
 #   ../rua-checkout   Hebbian RUA v0.1.11 + rua/argonomy.patch, built   (Argonomy viewer, :8794)
 #   ./rua             Hebbian RUA at STOCK_COMMIT + patches/stock-viewer-csp.patch, built  (stock viewer, :8793)
 #   ./rua_eval/.venv  uv environment for rua_eval
-#   ./.env            from .env.example if missing (put GEMINI_API_KEY in it)
+#   ./.env            from .env.example if missing (put Gemini and LiveKit keys in it)
 #   ../HABIT-policy-training  submodule: pi0.5 + GR00T N1.6 training on HABIT (code only; train on a CUDA box)
 # Safe to re-run: existing checkouts are reused and patches are not applied twice.
 set -euo pipefail

@@ -6,7 +6,7 @@ and the Argonomy viewer on one real SO-101 arm, through a Hebbian RUA 0.1.11 sta
 ## First time on a new machine
 1. Install: git, node 24 + pnpm, uv (Python 3.12), and plug in the arm + wrist camera.
 2. `cd loops && ./setup.sh` (also fetches the HABIT submodule; or clone with `--recurse-submodules`) — builds both viewers, syncs rua_eval, creates `loops/.env`.
-3. Put `GEMINI_API_KEY=...` in `loops/.env`. Never commit it.
+3. Put `GEMINI_API_KEY=...` and the LiveKit project's `LIVEKIT_URL`, `LIVEKIT_API_KEY`, and `LIVEKIT_API_SECRET` in `loops/.env`. Never commit it.
 4. `./loops.sh station && ./loops.sh viewer all && ./loops.sh ui`, then open http://127.0.0.1:8790/.
 
 ## Layout
@@ -19,6 +19,7 @@ and the Argonomy viewer on one real SO-101 arm, through a Hebbian RUA 0.1.11 sta
 | `rua-checkout/` (repo root) | Argonomy RUA viewer (gitignored; `scripts/setup_rua.sh` = v0.1.11 + `rua/argonomy.patch`) |
 | `loops/.loops/` | Logs of the background processes |
 | `HABIT-policy-training/` (repo root) | Git submodule pinned to HABIT-dataset/HABIT-policy-training: π0.5 (`PI05/`, OpenPI) and GR00T N1.6 (`Gr00t-N1.6/`) fine-tuning on the HABIT dataset. Upstream code, unmodified; see its README. Training needs a CUDA GPU, not the Mac. To change it, fork upstream and repoint the submodule |
+| [loops-phone-camera](https://github.com/QuangHPV/loops-phone-camera) | Full Hebbian phone client with lens and zoom controls, targeting 30 fps. Set `HEBBIAN_PHONE_PAGE_URL=https://quanghpv.github.io/loops-phone-camera/` in the private `.env` and restart the station |
 
 Ports: station 8792 (media 8781), stand-in arm 8892 (media 8881), two-arm stand-in 8893 (media 8883),
 stock viewer 8793, Argonomy viewer 8794, studio 8790.
@@ -52,8 +53,15 @@ Code: `loops/rua_eval/rua_eval/shared_space.py` (tests: `tests/test_shared_space
   The hardware profile was checked with `rua config` against a copy of the registry, not on two physical arms.
 
 ## Things to know
-- Hardware: the arm is named `arm` on the station; wrist camera only. macOS renumbers cameras, so
-  `loops.sh station` finds it by name (`WRIST_CAMERA_NAME`, default "USB HD Camera") or `WRIST_CAMERA=<n>`.
+- Hardware: the arm is named `arm` on the station. macOS renumbers cameras, so
+  `loops.sh station` finds the wrist camera by name (`WRIST_CAMERA_NAME`, default "USB HD Camera") or `WRIST_CAMERA=<n>`.
+  With LiveKit configured, the studio creates private phone invites. Its camera pane is a grid of every station
+  camera (live WebRTC video when LiveKit carries it, JPEG snapshots otherwise) plus `BROWSER_CAMERAS`
+  (`name=<device label>;...`, opened by the browser, shown to you only). Its "Agent camera" picker: *every
+  camera* (default) = `CAMERAS` plus each `phone_*` streaming when the run starts (sent as `PHONES`); one name =
+  only that camera (`CAMERA=<name> ./loops.sh run ...` does the same from the terminal).
+  `./loops.sh sim` uses LiveKit when it is configured (else local-only), so a phone can stream to the
+  no-hardware stand-in before the real arm is connected.
   The original arm's USB serial was 5B7B014478; another arm needs its own RUA calibration.
 - `./loops.sh run amp|harness|embo|react "task"` runs `rua_eval run --backend real --start-joints current`;
   the operator answers prompts in the terminal. Don't run it while a viewer agent run is going (both would drive the arm);

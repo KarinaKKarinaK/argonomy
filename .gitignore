@@ -17,6 +17,11 @@ QA_PREP.md
 SUBMISSION.md
 CLAUDE.md
 AGENTS.md
+/ARGONOMY.md
+/ARGONOMY_SUMMARY.md
+/BUILD_PLAN.md
+VIDEO_SCRIPT.md
+unused/
 research/private/
 competitors/
 
@@ -36,3 +41,6 @@ data/
 
 # RUA checkout made by scripts/setup_rua.sh
 rua-checkout/
+
+# Station folder made by scripts/station_7v4.sh
+.station-7v4/

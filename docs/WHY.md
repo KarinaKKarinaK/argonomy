@@ -126,3 +126,33 @@ Tasks 1 to 5 run on RUA's no-physics stand-in arm with only a model key.
 | A saved route replayed with the camera covered | Needs RUA's export and import of compiled programs |
 | An automatic count of touches | A person counts for now |
 | A second arm | Only for a gate lift in the heist |
+
+## Before and after, row by row
+| | Before | After |
+|---|--------|-------|
+| What a new run knows | Nothing. "Each task starts a new run; history is not carried over." | Every lesson that is switched on, sent once at the start |
+| When a run goes wrong | Stop it and start again | Say or type a correction. The arm stops, the stale command is dropped, the run carries on. |
+| Asking for the next thing | Type a full new task from scratch | "Now put it back". The new run is told the last task and how it ended. |
+| How the operator talks to it | A task box, before the run only | A message box and hold to talk, during and after a run |
+| What a finished run leaves behind | A log | Up to five lessons, kept in a file you own |
+| Fixing a bad habit | Rewrite the task text by hand each time | Type one line of advice. It stays until you switch it off. |
+| Knowing if memory helps | No way to tell | One switch runs with no lessons. Each run records turns, time, lessons used and messages. |
+| Trusting a lesson | Not applicable | Each lesson shows the runs it was part of and how many completed |
+| Tokens spent on memory | Not applicable | Lessons are sent once per run, not on every turn |
+
+The right-hand column is code that passes tests with a scripted model. What it does with a real model on a real arm is still to be measured.
+
+## From lessons to robot skills
+Coding agents have skills: small files, each with a name, a line saying when to use it, and instructions, loaded only when the task calls for one. A robot agent can have the same thing, and the pieces we built are what it needs.
+
+| A skill needs | What we built | What is left to build |
+|---------------|---------------|-----------------------|
+| Somewhere to keep what was learned, outside the model | `lessons.json`, plain text, owned by the user | Group lessons into one file per job |
+| A way to load it into a run | Lessons go into the system prompt at the start | Load only the skill that matches the task |
+| A way to write it without a programmer | The agent reports lessons in `finish`. The operator adds advice in one line. | |
+| A way to correct it | Messages during a run. Corrections are turned into lessons. | |
+| A way to know if it works | A track record per lesson, and the lessons-off comparison | A track record per skill |
+| The steps themselves, not only advice | `finish` asks for what worked with its numbers, so a later run can batch its moves | Save the working action sequence as a program. RUA can already compile, export and import one. |
+| Sharing | The file can be copied to another machine | Import a skill on another arm. RUA recompiles a saved program on import. |
+
+So a robot skill on RUA would be a folder: a card (name, when to use it), the lessons, and the compiled action sequence that worked. RUA already has the compiler and the import. What it lacks is the part that writes, keeps, corrects and measures them, and that is what this patch adds.
