@@ -35,8 +35,8 @@ cat <<DONE
 
 Ready in $target
 
-1. Station, with the arm plugged in (see Hebbian's getting-started guide):
-     uvx --from hebbian-rua==${version#v} rua serve
+1. Station, with our arm plugged in (its calibration is in arm-configs/, see docs/ARM.md):
+     uvx --from hebbian-rua==${version#v} rua serve --so101-config-directory $here/arm-configs
    No arm? A stand-in with no physics, for trying the interface only:
      uvx --from hebbian-rua==${version#v} rua serve --profile so101-sim-only-no-real-arm \\
        --no-physics-stand-in --local-only-no-remote-cameras --no-recording

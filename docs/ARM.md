@@ -1,0 +1,63 @@
+# Our SO-101 follower arm
+
+Set up on 29 November 2026. This page records what was done so nobody has to work it out again.
+
+| Fact | Value |
+|------|-------|
+| USB controller serial | `5C93149043` |
+| Role | Follower |
+| Gripper | Soft gripper with wrist camera (`soft-gripper-camera` in the RUA tools) |
+| Motor supply voltage read from the motors | About 7.4 V |
+| Motor numbers, base to gripper | 1 shoulder pan, 2 shoulder lift, 3 elbow, 4 wrist flex, 5 wrist roll, 6 gripper |
+| In Hebbian's shared arm registry | No. It is our own arm, so its settings live in this repo. |
+| Calibrated with | `rua so101 setup` from hebbian-rua 0.1.11 |
+
+## The calibration files
+`arm-configs/arms/5C93149043/setup.toml` and `calibration.json`. Keep the two together. RUA finds them by the controller's serial number.
+
+Start a station that uses them:
+```sh
+uvx --from hebbian-rua==0.1.11 rua serve --so101-config-directory "$(pwd)/arm-configs"
+```
+
+Check the arm is recognised, without moving it:
+```sh
+uvx --from hebbian-rua==0.1.11 rua so101-discover --so101-config-directory "$(pwd)/arm-configs"
+```
+
+Recorded travel at calibration: shoulder pan 241 degrees, shoulder lift 210, elbow 195, wrist pitch 197, wrist roll 337, gripper 129.
+
+Recalibrate if the arm is rebuilt, a motor is swapped, or the 3D model in the viewer no longer matches the real arm:
+```sh
+uvx --from hebbian-rua==0.1.11 rua so101 setup --setup-directory "$(pwd)/arm-configs" --model-variant soft-gripper-camera
+```
+Then copy nothing: the tool writes straight into `arm-configs/`. Commit the change.
+
+## What went wrong on the day, and the fix
+| Symptom | Cause | Fix |
+|---------|-------|-----|
+| The calibration tool said "motor 1: Operation timed out", then "Parsing error" | All six motors were still on the factory number 1, so they all answered at once and the replies collided | Give each motor its own number, one at a time |
+| The laptop could not see the board at all | The USB cable to the control board was not connected. Only the wrist camera's cable was. | The arm has two USB cables: one for the camera, one for the control board |
+| No motor answered at all | Motor power or the cable from the board to the base motor was out | Reconnect both |
+
+How we knew it was shared numbers: with the whole arm connected, only number 1 answered and almost every reply was garbled. With only the base motor connected, every reply was clean.
+
+## Numbering motors without taking the arm apart
+`scripts/motors.py` does it using the arm's own short cables. It needs `pyserial`:
+```sh
+uvx --with pyserial python scripts/motors.py                 # read only: who answers, voltage, position
+uvx --with pyserial python scripts/motors.py renumber 1 11   # change one motor's number
+```
+The method, for an arm where every motor is number 1:
+1. Power off. Connect only the base motor to the board. Power on. `renumber 1 11` parks it on a spare number.
+2. Power off. Reconnect the next motor up the arm and unplug the cable leaving it. Power on. `renumber 1 2`.
+3. Repeat for 3, 4, 5 and 6, one joint further each time.
+4. `renumber 11 1` puts the base motor back.
+5. Run with no arguments and check numbers 1 to 6 all answer cleanly.
+
+The script refuses to write if the old number does not answer cleanly, or if the new number is already in use. It never switches the motors on or moves them. Stop the RUA station and the calibration tool first, because only one program can use the port.
+
+Hebbian's own tool can also number motors (`rua so101 servo id`, or "Program motor IDs" in the browser tool), but it expects one loose motor wired directly to the board.
+
+## Before powered use
+RUA's checks rely on this calibration. They do not know what is on the table. Support the arm before switching the motors off, check the space around it, and keep the power switch within reach.
