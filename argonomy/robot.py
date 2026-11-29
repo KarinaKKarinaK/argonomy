@@ -52,6 +52,8 @@ def demo_world():
 
 
 class FakeRobot:
+    name = "fake arm"
+
     def __init__(self, world, step_delay=0.0):
         self.world = world
         self.step_delay = step_delay  # seconds per 5 mm, so the panel has something to show
@@ -106,6 +108,8 @@ class RuaRobot:
     push_to: go above the watch, lower to push height, move to the target, lift.
     Table mm to arm mm needs the four-corner mapping (Arm seat owns it).
     """
+
+    name = "rua"
 
     def __init__(self):
         self.interrupt = lambda: False

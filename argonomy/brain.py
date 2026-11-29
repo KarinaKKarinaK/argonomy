@@ -14,6 +14,8 @@ import math
 class FakeBrain:
     """Rules standing in for Gemini, so the loop, the panel and the tests run with no key."""
 
+    name = "rules"  # not a model. The panel shows this label, so nobody mistakes it for Gemini.
+
     def __init__(self):
         self.calls = 0
 
@@ -69,6 +71,8 @@ class GeminiBrain:
     revise:    a spoken or typed message + where the arm is + remaining steps -> new steps.
     follow_up: the message + the last job -> where the watch should go.
     """
+
+    name = "gemini"
 
     def __init__(self):
         self.calls = 0
