@@ -24,7 +24,7 @@ index 5e1fe70..d2b8f5f 100644
  } from "./run.js";
 +export { OperatorChannel } from "./tools.js";
 diff --git a/examples/typescript/agent/src/loop.ts b/examples/typescript/agent/src/loop.ts
-index 1358be5..6485c72 100644
+index 1358be5..7ae50fc 100644
 --- a/examples/typescript/agent/src/loop.ts
 +++ b/examples/typescript/agent/src/loop.ts
 @@ -33,7 +33,12 @@ import {
@@ -118,7 +118,19 @@ index 1358be5..6485c72 100644
      options.signal?.removeEventListener("abort", stopOnAbort);
      await cancellationStop;
      robot.close();
-@@ -431,6 +466,7 @@ async function runTurns(
+@@ -299,7 +334,10 @@ async function runLoop(
+   const settings: ConversationSettings = {
+     tracerProvider: environment.tracerProvider,
+     model: config.model,
+-    systemPrompt: systemPrompt(JSON.stringify(await robot.context())),
++    systemPrompt: systemPrompt(
++      JSON.stringify(await robot.context()),
++      environment.memory.carried,
++    ),
+     tools: [
+       ...robot.tools.map((tool) => ({
+         name: tool.name,
+@@ -431,6 +469,7 @@ async function runTurns(
    signal: AbortSignal | undefined,
  ): Promise<LoopEnding> {
    const { connection, lease, withSpan, arm } = environment;
@@ -126,7 +138,7 @@ index 1358be5..6485c72 100644
    let lastObservation = firstObservation;
    let modelTurns = 0;
    while (
-@@ -438,6 +474,14 @@ async function runTurns(
+@@ -438,6 +477,14 @@ async function runTurns(
      modelTurns < config.maxModelTurns
    ) {
      throwIfInterrupted(environment, signal);
@@ -141,7 +153,7 @@ index 1358be5..6485c72 100644
      if (
        armRevisionChangedSinceObservation(
          await connection.state(),
-@@ -504,14 +548,19 @@ async function runTurns(
+@@ -504,14 +551,19 @@ async function runTurns(
      );
      const armDisconnected =
        armState?.mode === "disconnected" || armState?.mode === "reconnected";
@@ -162,7 +174,7 @@ index 1358be5..6485c72 100644
            "error",
          ),
        );
-@@ -556,10 +605,14 @@ async function runTurns(
+@@ -556,10 +608,14 @@ async function runTurns(
        const { captured, results } = interrupted
          ? { captured: undefined, results: outcome.results }
          : reuseBatchObservation(outcome.results);
@@ -244,7 +256,7 @@ index 765829d..034871d 100644
      return {
        kind: "failed",
 diff --git a/examples/typescript/agent/src/tools.ts b/examples/typescript/agent/src/tools.ts
-index b6b796b..4310302 100644
+index b6b796b..6cb3a86 100644
 --- a/examples/typescript/agent/src/tools.ts
 +++ b/examples/typescript/agent/src/tools.ts
 @@ -16,7 +16,13 @@ const planStepSchema = z.object({
@@ -309,22 +321,11 @@ index b6b796b..4310302 100644
  
    viewerSnapshot(): string {
      const snapshot: MemorySnapshot = {
-@@ -76,7 +116,34 @@ export class TaskMemory {
+@@ -76,7 +116,17 @@ export class TaskMemory {
        this.notes.length > 0
          ? ["Notes:", ...this.notes.map((note) => `- ${singleLine(note)}`)]
          : [];
 -    return [...planLines, ...noteLines];
-+    const lessons = this.carried.lessons ?? [];
-+    const lessonLines =
-+      lessons.length > 0
-+        ? [
-+            "Lessons from earlier runs (follow these):",
-+            ...lessons.map((lesson) => `- ${singleLine(lesson)}`),
-+          ]
-+        : [];
-+    const previousLines = this.carried.previousRun
-+      ? [`Earlier in this session: ${singleLine(this.carried.previousRun)}`]
-+      : [];
 +    const messages = this.carried.operator?.messages ?? [];
 +    const operatorLines =
 +      messages.length > 0
@@ -335,44 +336,59 @@ index b6b796b..4310302 100644
 +            ),
 +          ]
 +        : [];
-+    return [
-+      ...lessonLines,
-+      ...previousLines,
-+      ...operatorLines,
-+      ...planLines,
-+      ...noteLines,
-+    ];
++    return [...operatorLines, ...planLines, ...noteLines];
    }
  }
  
-@@ -102,7 +169,8 @@ export const AGENT_TOOLS: ToolSpec[] = [
+@@ -102,7 +152,8 @@ export const AGENT_TOOLS: ToolSpec[] = [
    },
    {
      name: FINISH_TOOL,
 -    description: "End the run.",
 +    description:
-+      "End the run. In lessons, give up to five one-line pieces of advice for the next run of a similar task: what went wrong and what to do differently. Leave lessons out if nothing new was learned.",
++      "End the run. In lessons, give up to five one-line pieces of advice for the next run of a similar task. Say what went wrong and what to do differently, and record what worked with its numbers: positions in mm, heights, directions and the order of moves, so the next run can do it in fewer steps. Leave lessons out if nothing new was learned.",
      parametersSchema: jsonSchema(finishInputSchema),
    },
  ];
-@@ -122,7 +190,10 @@ For a limited move, pose_limited.advice, when present, describes the shortfall,
+@@ -122,8 +173,28 @@ For a limited move, pose_limited.advice, when present, describes the shortfall,
  where the arm went, and a reachable alternative. A stopped_short move settled
  outside tolerance. Its completion detail describes the remaining error, which
  does not identify the cause on its own. Use the outcome and observations to
 -decide whether to revise the target or finish.`;
+-
+-export function systemPrompt(robotContext: string): string {
+-  return `Use the robot tools to carry out the task. You are operating in a supervised development workspace. Robot context: ${robotContext}\n\n${AGENT_INSTRUCTIONS}`;
 +decide whether to revise the target or finish.
-+Lessons from earlier runs and operator messages, when present, appear at the top
-+of every observation. Follow the lessons. An operator message comes from the person
-+supervising the run: act on the newest one at once, even if it changes the plan.`;
- 
- export function systemPrompt(robotContext: string): string {
-   return `Use the robot tools to carry out the task. You are operating in a supervised development workspace. Robot context: ${robotContext}\n\n${AGENT_INSTRUCTIONS}`;
++Operator messages, when present, appear at the top of every observation. They come
++from the person supervising the run: act on the newest one at once, even if it
++changes the plan. Lessons from earlier runs, when present, follow these instructions.
++Follow them, and prefer one action_sequence with several steps over one step per turn
++when a lesson already gives the positions.`;
++
++// WHY: Lessons and the previous run do not change during a run, so they go in the system
++// prompt: sent once and cacheable by the provider, instead of repeated in every observation.
++export function systemPrompt(
++  robotContext: string,
++  carried: CarriedMemory = {},
++): string {
++  const lessons = carried.lessons ?? [];
++  const lessonSection =
++    lessons.length > 0
++      ? `\n\nLessons from earlier runs (follow these):\n${lessons
++          .map((lesson) => `- ${singleLine(lesson)}`)
++          .join("\n")}`
++      : "";
++  const previousSection = carried.previousRun
++    ? `\n\nEarlier in this session: ${singleLine(carried.previousRun)}`
++    : "";
++  return `Use the robot tools to carry out the task. You are operating in a supervised development workspace. Robot context: ${robotContext}\n\n${AGENT_INSTRUCTIONS}${lessonSection}${previousSection}`;
+ }
 diff --git a/examples/typescript/agent/tests/operator-memory.test.ts b/examples/typescript/agent/tests/operator-memory.test.ts
 new file mode 100644
-index 0000000..1542a94
+index 0000000..86418e2
 --- /dev/null
 +++ b/examples/typescript/agent/tests/operator-memory.test.ts
-@@ -0,0 +1,143 @@
+@@ -0,0 +1,147 @@
 +import { createStationConnection } from "hebbian-rua";
 +import { afterEach, beforeEach, expect, test, vi } from "vitest";
 +import { drive, type LoopConfig } from "../src/loop.js";
@@ -417,14 +433,16 @@ index 0000000..1542a94
 +  connection.start();
 +  const conversation = new ScriptedConversation(steps);
 +  let first: Observation | undefined;
++  let system = "";
 +  try {
 +    const outcome = await station.run(
 +      drive(
 +        { ...config, ...overrides },
 +        { connection, stationUrl: "http://station" },
 +        {
-+          openConversation: (firstObservation) => {
++          openConversation: (firstObservation, settings) => {
 +            first = firstObservation;
++            system = settings.systemPrompt;
 +            return conversation;
 +          },
 +          print: () => {},
@@ -432,7 +450,7 @@ index 0000000..1542a94
 +        },
 +      ),
 +    );
-+    return { ...outcome, conversation, first };
++    return { ...outcome, conversation, first, system };
 +  } finally {
 +    connection.close();
 +  }
@@ -443,8 +461,8 @@ index 0000000..1542a94
 +  return received;
 +}
 +
-+test("lessons from earlier runs open the first observation, and finish reports new ones", async () => {
-+  const { first, lessons, result } = await runLoop(
++test("lessons from earlier runs are in the system prompt once, and finish reports new ones", async () => {
++  const { first, system, lessons, result } = await runLoop(
 +    [
 +      turn([
 +        "finish",
@@ -457,26 +475,28 @@ index 0000000..1542a94
 +    { lessons: ["The full bottle does not move. Go round it."] },
 +  );
 +  expect(result).toBe("Watch delivered");
-+  expect(first?.text).toContain("Lessons from earlier runs");
-+  expect(first?.text).toContain("The full bottle does not move. Go round it.");
++  expect(system).toContain("Lessons from earlier runs");
++  expect(system).toContain("The full bottle does not move. Go round it.");
++  // Not repeated in observations: the prompt carries them once.
++  expect(first?.text).not.toContain("The full bottle does not move");
 +  expect(lessons).toEqual(["Push the empty cup away first"]);
 +});
 +
 +test("a run with nothing carried over shows no lessons and reports none", async () => {
-+  const { first, lessons } = await runLoop([
++  const { first, system, lessons } = await runLoop([
 +    turn(["finish", { reason: "done" }]),
 +  ]);
-+  expect(first?.text).not.toContain("Lessons from earlier runs");
++  expect(system).not.toContain("Lessons from earlier runs (follow these)");
 +  expect(first?.text).not.toContain("Operator messages");
 +  expect(lessons).toEqual([]);
 +});
 +
 +test("a follow-up run is told about the run before it", async () => {
-+  const { first } = await runLoop([turn(["finish", { reason: "done" }])], {
++  const { system } = await runLoop([turn(["finish", { reason: "done" }])], {
 +    previousRun: 'The previous task was "Get the watch to the corner".',
 +  });
-+  expect(first?.text).toContain("Earlier in this session");
-+  expect(first?.text).toContain("Get the watch to the corner");
++  expect(system).toContain("Earlier in this session");
++  expect(system).toContain("Get the watch to the corner");
 +});
 +
 +test("an operator message sent while the model is thinking cancels its command and is shown to it", async () => {
@@ -639,7 +659,7 @@ index 66c22c5..fb75933 100644
  await manager.open();
  
 diff --git a/examples/typescript/viewer/server/src/run-manager.ts b/examples/typescript/viewer/server/src/run-manager.ts
-index a2914b7..25c3c35 100644
+index a2914b7..a85d81c 100644
 --- a/examples/typescript/viewer/server/src/run-manager.ts
 +++ b/examples/typescript/viewer/server/src/run-manager.ts
 @@ -7,6 +7,7 @@ import {
@@ -725,7 +745,7 @@ index a2914b7..25c3c35 100644
      return started;
    }
  
-@@ -152,6 +179,16 @@ export class RunManager {
+@@ -152,6 +179,24 @@ export class RunManager {
      return stopping;
    }
  
@@ -735,6 +755,14 @@ index a2914b7..25c3c35 100644
 +    if (entry.run.phase.state !== "running")
 +      throw new RunConflictError("The run is not active");
 +    this.appendLine(entry, `Operator: ${text}`);
++    entry.run = {
++      ...entry.run,
++      memory: {
++        lessonsUsed: entry.run.memory?.lessonsUsed ?? 0,
++        lessonsWritten: entry.run.memory?.lessonsWritten ?? 0,
++        operatorMessages: (entry.run.memory?.operatorMessages ?? 0) + 1,
++      },
++    };
 +    entry.operator.say(text);
 +    return entry.run;
 +  }
@@ -742,7 +770,7 @@ index a2914b7..25c3c35 100644
    current(): Run | null {
      return this.activeRun()?.run ?? this.history()[0] ?? null;
    }
-@@ -195,6 +232,7 @@ export class RunManager {
+@@ -195,6 +240,7 @@ export class RunManager {
      const entry: LiveRun = {
        run,
        abort: new AbortController(),
@@ -750,7 +778,7 @@ index a2914b7..25c3c35 100644
        finished: null,
        lifecycle,
        listeners: new Set(),
-@@ -252,11 +290,20 @@ export class RunManager {
+@@ -252,11 +298,31 @@ export class RunManager {
      entry: LiveRun,
      request: RunnableRequest,
      apiKey: string,
@@ -760,9 +788,20 @@ index a2914b7..25c3c35 100644
        request.settings;
      let outcome: AgentOutcome;
      try {
-+      const lessons = (await this.lessons.list())
-+        .filter((lesson) => lesson.on)
-+        .map((lesson) => lesson.text);
++      const lessons =
++        request.useLessons !== false
++          ? (await this.lessons.list())
++              .filter((lesson) => lesson.on)
++              .map((lesson) => lesson.text)
++          : [];
++      entry.run = {
++        ...entry.run,
++        memory: {
++          lessonsUsed: lessons.length,
++          lessonsWritten: 0,
++          operatorMessages: entry.run.memory?.operatorMessages ?? 0,
++        },
++      };
 +      if (lessons.length > 0)
 +        this.appendLine(
 +          entry,
@@ -771,7 +810,7 @@ index a2914b7..25c3c35 100644
        outcome = await runAgent(
          {
            runId: entry.run.id,
-@@ -280,11 +327,14 @@ export class RunManager {
+@@ -280,11 +346,14 @@ export class RunManager {
            inferenceMode,
            onInterruption: "wait_for_approval",
            record: false,
@@ -786,7 +825,7 @@ index a2914b7..25c3c35 100644
            onEvent: (event) => this.appendLine(entry, event.line),
            ...(this.options.openConversation === undefined
              ? {}
-@@ -301,6 +351,16 @@ export class RunManager {
+@@ -301,6 +370,25 @@ export class RunManager {
      if (outcome.kind !== "failed") {
        entry.run = { ...entry.run, usage: outcome.usage };
        this.appendLine(entry, outcome.result);
@@ -797,8 +836,17 @@ index a2914b7..25c3c35 100644
 +            console.error("Could not save a lesson:", error);
 +            return null;
 +          });
-+        if (kept !== null)
++        if (kept !== null) {
 +          this.appendLine(entry, `Lesson for next time: ${kept.text}`);
++          if (entry.run.memory !== undefined)
++            entry.run = {
++              ...entry.run,
++              memory: {
++                ...entry.run.memory,
++                lessonsWritten: entry.run.memory.lessonsWritten + 1,
++              },
++            };
++        }
 +      }
      }
      this.end(
@@ -854,10 +902,10 @@ index d1618fa..b56f2b8 100644
      // WHY: An unknown run must return 404 before the stream commits its headers.
 diff --git a/examples/typescript/viewer/server/tests/lessons.test.ts b/examples/typescript/viewer/server/tests/lessons.test.ts
 new file mode 100644
-index 0000000..ad3bc34
+index 0000000..c7ed3a6
 --- /dev/null
 +++ b/examples/typescript/viewer/server/tests/lessons.test.ts
-@@ -0,0 +1,169 @@
+@@ -0,0 +1,191 @@
 +import { mkdtemp, rm } from "node:fs/promises";
 +import { tmpdir } from "node:os";
 +import { join } from "node:path";
@@ -902,8 +950,8 @@ index 0000000..ad3bc34
 +    now: () => (time += 1),
 +    store,
 +    newId: () => `run-${++count}`,
-+    openConversation: (firstObservation) => {
-+      firstTexts.push(firstObservation.text);
++    openConversation: (_firstObservation, settings) => {
++      firstTexts.push(settings.systemPrompt);
 +      const conversation = conversations.shift();
 +      if (conversation === undefined) throw new Error("No scripted model");
 +      return conversation;
@@ -947,7 +995,7 @@ index 0000000..ad3bc34
 +  conversations = [finish(["Go round the full bottle"]), finish(), finish()];
 +
 +  const first = await runToEnd(runs);
-+  expect(firstTexts[0]).not.toContain("Lessons from earlier runs");
++  expect(firstTexts[0]).not.toContain("Go round the full bottle");
 +  expect(first.output).toContain(
 +    "Lesson for next time: Go round the full bottle",
 +  );
@@ -961,6 +1009,28 @@ index 0000000..ad3bc34
 +  await runs.lessons.setOn(lesson.id, false);
 +  await runToEnd(runs);
 +  expect(firstTexts[2]).not.toContain("Go round the full bottle");
++});
++
++test("a run with lessons switched off gets none, and each run records what memory gave it", async () => {
++  const runs = manager();
++  conversations = [finish(["Go round the full bottle"]), finish(), finish()];
++  const first = await runToEnd(runs);
++  expect(first.memory).toEqual({
++    lessonsUsed: 0,
++    lessonsWritten: 1,
++    operatorMessages: 0,
++  });
++
++  const without = await runToEnd(
++    runs,
++    runRequestSchema.parse({ ...request, useLessons: false }),
++  );
++  expect(firstTexts[1]).not.toContain("Go round the full bottle");
++  expect(without.memory?.lessonsUsed).toBe(0);
++
++  const withLessons = await runToEnd(runs);
++  expect(firstTexts[2]).toContain("Go round the full bottle");
++  expect(withLessons.memory?.lessonsUsed).toBe(1);
 +});
 +
 +test("operator advice typed between runs is used like any other lesson", async () => {
@@ -1028,23 +1098,48 @@ index 0000000..ad3bc34
 +  }
 +});
 diff --git a/examples/typescript/viewer/shared/run-api.ts b/examples/typescript/viewer/shared/run-api.ts
-index 5b75774..d8914f1 100644
+index 5b75774..dd0c28a 100644
 --- a/examples/typescript/viewer/shared/run-api.ts
 +++ b/examples/typescript/viewer/shared/run-api.ts
-@@ -38,6 +38,8 @@ export const runRequestSchema = z.object({
+@@ -38,6 +38,10 @@ export const runRequestSchema = z.object({
    cameras: z.array(z.string().min(1)).default([]),
    optionalCameras: z.array(z.string().min(1)).default([]),
    promptImages: z.array(promptImageSchema).optional(),
 +  // The run this one follows up on. Its task and outcome are carried into the new run.
 +  followUpOf: z.string().min(1).optional(),
++  // False runs the task with no lessons, to compare against a run that has them.
++  useLessons: z.boolean().optional(),
    settings: z.object({
      provider: providerSchema,
      model: z.string().trim().min(1),
-@@ -137,6 +139,23 @@ export type RunEvent = z.infer<typeof runEventSchema>;
+@@ -97,6 +101,14 @@ export const runSchema = z.object({
+   phase: runPhaseSchema,
+   output: z.array(z.string()),
+   persistenceError: z.string().optional(),
++  // What memory and the operator contributed to this run.
++  memory: z
++    .object({
++      lessonsUsed: z.number(),
++      lessonsWritten: z.number(),
++      operatorMessages: z.number(),
++    })
++    .optional(),
+   usage: z
+     .object({
+       run_id: z.string(),
+@@ -112,6 +124,7 @@ export type Run = z.infer<typeof runSchema>;
+ export type RunPhase = z.infer<typeof runPhaseSchema>;
+ 
+ export const currentRunSchema = runSchema.nullable();
++export const runHistorySchema = z.array(runSchema);
+ export const modelProvidersSchema = z.array(
+   z.object({
+     provider: providerSchema,
+@@ -137,6 +150,23 @@ export type RunEvent = z.infer<typeof runEventSchema>;
  
  export const errorBodySchema = z.object({ detail: z.string() });
  
-+export const LESSON_TEXT_LIMIT = 300;
++export const LESSON_TEXT_LIMIT = 500;
 +const lessonSchema = z.object({
 +  id: z.string(),
 +  text: z.string(),
@@ -1065,10 +1160,10 @@ index 5b75774..d8914f1 100644
    return (
      run !== null &&
 diff --git a/examples/typescript/viewer/src/agent-api.ts b/examples/typescript/viewer/src/agent-api.ts
-index ecd4067..07d5770 100644
+index ecd4067..ef163e9 100644
 --- a/examples/typescript/viewer/src/agent-api.ts
 +++ b/examples/typescript/viewer/src/agent-api.ts
-@@ -3,6 +3,8 @@ import {
+@@ -3,9 +3,12 @@ import {
    currentRunSchema,
    errorBodySchema,
    healthSchema,
@@ -1077,10 +1172,16 @@ index ecd4067..07d5770 100644
    modelProvidersSchema,
    type Run,
    type RunRequest,
-@@ -60,4 +62,25 @@ export const agentApi = {
++  runHistorySchema,
+   runSchema,
+ } from "../shared/run-api.js";
+ 
+@@ -60,4 +63,27 @@ export const agentApi = {
      }),
    stopRun: (baseUrl: string, id: string): Promise<Run> =>
      agentJson(baseUrl, `/api/runs/${id}/stop`, runSchema, { method: "POST" }),
++  history: (baseUrl: string): Promise<Run[]> =>
++    agentJson(baseUrl, "/api/runs", runHistorySchema),
 +  say: (baseUrl: string, id: string, text: string): Promise<Run> =>
 +    agentJson(
 +      baseUrl,
@@ -1104,7 +1205,7 @@ index ecd4067..07d5770 100644
 +  };
 +}
 diff --git a/examples/typescript/viewer/src/features/agent/agent-control.tsx b/examples/typescript/viewer/src/features/agent/agent-control.tsx
-index f6ee017..4f774c8 100644
+index f6ee017..c6f5e0a 100644
 --- a/examples/typescript/viewer/src/features/agent/agent-control.tsx
 +++ b/examples/typescript/viewer/src/features/agent/agent-control.tsx
 @@ -41,6 +41,7 @@ import {
@@ -1115,7 +1216,26 @@ index f6ee017..4f774c8 100644
  import {
    JPEG_DATA_URL_PREFIX,
    PROMPT_IMAGE_TYPES,
-@@ -452,7 +453,8 @@ export function AgentControl({
+@@ -93,6 +94,7 @@ export function AgentControl({
+     }
+   });
+   const lastCompositionEnd = useRef<number | null>(null);
++  const [useLessons, setUseLessons] = useState(true);
+   const [reasoning, setReasoning] = useState(DEFAULT_REASONING_EFFORT);
+   const [preparingImages, setPreparingImages] = useState(0);
+   const preparingPromptImage = preparingImages > 0;
+@@ -264,7 +266,9 @@ export function AgentControl({
+           );
+           throw new MessageNotSentError();
+         }
+-        const started = await onStartRun(request);
++        const started = await onStartRun(
++          useLessons ? request : { ...request, useLessons: false },
++        );
+         if (!started) throw new MessageNotSentError();
+         if (!runtime.thread.composer.getState().text) {
+           runtime.thread.composer.setText(messageText);
+@@ -452,7 +456,8 @@ export function AgentControl({
                </div>
              </div>
              <p className="text-xs">
@@ -1125,7 +1245,7 @@ index f6ee017..4f774c8 100644
              </p>
              {!settingsLocked && armNeedsEnable && (
                <p id="enable-arm-hint">
-@@ -644,6 +646,11 @@ export function AgentControl({
+@@ -644,6 +649,13 @@ export function AgentControl({
                </fieldset>
              </details>
            </ComposerPrimitive.Root>
@@ -1133,16 +1253,18 @@ index f6ee017..4f774c8 100644
 +            agent={agent}
 +            onStartRun={onStartRun}
 +            onStopRun={onStopRun}
++            useLessons={useLessons}
++            onUseLessonsChange={setUseLessons}
 +          />
          </ThreadPrimitive.Root>
        </AssistantRuntimeProvider>
        {!settingsLocked &&
 diff --git a/examples/typescript/viewer/src/features/agent/operator-panel.tsx b/examples/typescript/viewer/src/features/agent/operator-panel.tsx
 new file mode 100644
-index 0000000..a654a66
+index 0000000..bf32e53
 --- /dev/null
 +++ b/examples/typescript/viewer/src/features/agent/operator-panel.tsx
-@@ -0,0 +1,246 @@
+@@ -0,0 +1,313 @@
 +// WHY: The operator's side of a run. A message during a run steers it, a message after a run
 +// starts a follow-up that knows the last one, and lessons kept between runs can be switched off.
 +
@@ -1154,6 +1276,7 @@ index 0000000..a654a66
 +  isRunActive,
 +  LESSON_TEXT_LIMIT,
 +  type Lesson,
++  type Run,
 +  type RunRequest,
 +} from "../../../shared/run-api.js";
 +import { agentApi } from "../../agent-api.js";
@@ -1162,6 +1285,7 @@ index 0000000..a654a66
 +
 +const LESSON_POLL_MILLISECONDS = 3000;
 +const STOP_WORDS = /^(stop|halt|freeze)[.!]*$/i;
++const RUNS_SHOWN = 6;
 +
 +interface SpeechResult {
 +  results: ArrayLike<ArrayLike<{ transcript: string }>>;
@@ -1191,10 +1315,14 @@ index 0000000..a654a66
 +  agent,
 +  onStartRun,
 +  onStopRun,
++  useLessons,
++  onUseLessonsChange,
 +}: {
 +  agent: ReturnType<typeof useAgentRun>;
 +  onStartRun: (request: RunRequest) => Promise<boolean>;
 +  onStopRun: () => Promise<void>;
++  useLessons: boolean;
++  onUseLessonsChange: (use: boolean) => void;
 +}) {
 +  const { run, baseUrl } = agent;
 +  const [message, setMessage] = useState("");
@@ -1203,6 +1331,7 @@ index 0000000..a654a66
 +  const [listening, setListening] = useState(false);
 +  const recognizer = useRef<SpeechRecognizer | null>(null);
 +  const [lessons, setLessons] = useState<Lesson[]>([]);
++  const [history, setHistory] = useState<Run[]>([]);
 +  const active = isRunActive(run);
 +  const reachable = agent.status === "reachable";
 +  // WHY: Lessons arrive when a run ends, so poll while the agent server is reachable.
@@ -1210,9 +1339,11 @@ index 0000000..a654a66
 +    if (!reachable) return;
 +    let cancelled = false;
 +    const load = () =>
-+      agentApi.lessons(baseUrl).then(
-+        (kept) => {
-+          if (!cancelled) setLessons(kept);
++      Promise.all([agentApi.lessons(baseUrl), agentApi.history(baseUrl)]).then(
++        ([kept, runs]) => {
++          if (cancelled) return;
++          setLessons(kept);
++          setHistory(runs);
 +        },
 +        () => {},
 +      );
@@ -1247,9 +1378,15 @@ index 0000000..a654a66
 +      const {
 +        attachmentFilenames: _attachments,
 +        followUpOf: _previous,
++        useLessons: _earlierChoice,
 +        ...request
 +      } = run.request;
-+      await onStartRun({ ...request, task: text, followUpOf: run.id });
++      await onStartRun({
++        ...request,
++        task: text,
++        followUpOf: run.id,
++        ...(useLessons ? {} : { useLessons: false }),
++      });
 +    });
 +  }
 +
@@ -1326,7 +1463,18 @@ index 0000000..a654a66
 +      </form>
 +      {error && <p role="alert">{error}</p>}
 +
-+      <h3>Lessons kept between runs</h3>
++      <div className="flex items-center justify-between gap-2">
++        <h3>Lessons kept between runs</h3>
++        <div className="flex items-center gap-2 text-xs">
++          <Switch
++            id="use-lessons"
++            size="sm"
++            checked={useLessons}
++            onCheckedChange={onUseLessonsChange}
++          />
++          <label htmlFor="use-lessons">Use lessons in the next run</label>
++        </div>
++      </div>
 +      {lessons.length === 0 ? (
 +        <p className="text-xs">
 +          None yet. The agent writes them when it finishes a task, and you can
@@ -1386,8 +1534,49 @@ index 0000000..a654a66
 +          Keep
 +        </Button>
 +      </form>
++
++      <h3>Runs compared</h3>
++      {history.length === 0 ? (
++        <p className="text-xs">No runs yet.</p>
++      ) : (
++        <table className="w-full text-left text-xs">
++          <thead>
++            <tr>
++              <th scope="col">Task</th>
++              <th scope="col">Ended</th>
++              <th scope="col">Turns</th>
++              <th scope="col">Seconds</th>
++              <th scope="col">Lessons</th>
++              <th scope="col">Messages</th>
++            </tr>
++          </thead>
++          <tbody>
++            {history.slice(0, RUNS_SHOWN).map((past) => (
++              <tr key={past.id}>
++                <td className="max-w-32 truncate" title={past.request.task}>
++                  {past.request.task}
++                </td>
++                <td>
++                  {past.phase.state === "ended"
++                    ? past.phase.outcome.kind
++                    : past.phase.state}
++                </td>
++                <td>{past.usage?.turns ?? "-"}</td>
++                <td>{runSeconds(past) ?? "-"}</td>
++                <td>{past.memory?.lessonsUsed ?? "-"}</td>
++                <td>{past.memory?.operatorMessages ?? "-"}</td>
++              </tr>
++            ))}
++          </tbody>
++        </table>
++      )}
 +    </section>
 +  );
++}
++
++function runSeconds(run: Run): number | null {
++  if (run.phase.state !== "ended" || run.phase.startedAt === null) return null;
++  return Math.round((run.phase.endedAt - run.phase.startedAt) / 1000);
 +}
 diff --git a/examples/typescript/viewer/src/features/agent/use-agent-run.ts b/examples/typescript/viewer/src/features/agent/use-agent-run.ts
 index f00f050..6929cb8 100644
