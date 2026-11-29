@@ -19,7 +19,7 @@ and the Argonomy viewer on one real SO-101 arm, through a Hebbian RUA 0.1.11 sta
 | `rua-checkout/` (repo root) | Argonomy RUA viewer (gitignored; `scripts/setup_rua.sh` = v0.1.11 + `rua/argonomy.patch`) |
 | `loops/.loops/` | Logs of the background processes |
 | `HABIT-policy-training/` (repo root) | Git submodule pinned to HABIT-dataset/HABIT-policy-training: π0.5 (`PI05/`, OpenPI) and GR00T N1.6 (`Gr00t-N1.6/`) fine-tuning on the HABIT dataset. Upstream code, unmodified; see its README. Training needs a CUDA GPU, not the Mac. To change it, fork upstream and repoint the submodule |
-| `docs/phone-camera/` | HTTPS phone publisher: direct camera track, 30 fps target, 640 × 480 default. Host with GitHub Pages from `main` `/docs`, then set `HEBBIAN_PHONE_PAGE_URL` in the private `.env` and restart the station |
+| `docs/phone-camera/` | Copy of the 30 fps phone publisher. The public HTTPS page is at `https://quanghpv.github.io/loops-phone-camera/`; set `HEBBIAN_PHONE_PAGE_URL` in the private `.env` and restart the station |
 
 Ports: station 8792 (media 8781), stand-in arm 8892 (media 8881), stock viewer 8793, Argonomy viewer 8794, studio 8790.
 

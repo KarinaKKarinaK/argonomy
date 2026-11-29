@@ -97,12 +97,10 @@ down. For an agent run, choose a `rua_eval` loop and **Stand-in**. A phone invit
 belongs to the station room that issued it, so create a new invite when you
 switch to the real arm.
 
-For a faster phone stream, this repo includes `docs/phone-camera/`, a small
-publisher that targets 30 fps at 640 × 480 by default and sends the camera
-track directly, without a canvas copy. Host that directory over HTTPS. With
-GitHub Pages, select **Deploy from a branch**, `main`, `/docs` in the repo's
-Pages settings; the phone URL is then
-`https://karinakkarinak.github.io/robotics-hackathon-singapore/phone-camera/`.
+For a faster phone stream, use the [public phone camera page](https://quanghpv.github.io/loops-phone-camera/).
+Its source is in [QuangHPV/loops-phone-camera](https://github.com/QuangHPV/loops-phone-camera),
+with a copy under `docs/phone-camera/` in this repo. It targets 30 fps at
+640 × 480 by default and sends the camera track directly, without a canvas copy.
 Set `HEBBIAN_PHONE_PAGE_URL` to that URL in the private `loops/.env`, restart
 the RUA station or stand-in, and create a new invite. The station generates
 the QR code for the selected page. The phone page shows actual sent fps and
