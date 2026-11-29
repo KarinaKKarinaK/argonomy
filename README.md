@@ -6,7 +6,12 @@
 </p>
 
 <p align="center">
-  RUA 0.1.11 &nbsp;·&nbsp; Gemini 4 &nbsp;·&nbsp; SO-101 &nbsp;·&nbsp; 229 tests &nbsp;·&nbsp; MIT
+  <img alt="Built on Hebbian RUA 0.1.11" src="https://img.shields.io/badge/Hebbian_RUA-0.1.11-1f2937">
+  <img alt="Model: Gemini 4" src="https://img.shields.io/badge/model-Gemini_4-175bc8">
+  <img alt="Arm: SO-101" src="https://img.shields.io/badge/arm-SO--101-9b4d10">
+  <img alt="230 tests" src="https://img.shields.io/badge/tests-230-137749">
+  <img alt="39 of 39 runs completed" src="https://img.shields.io/badge/Gemini_runs-39_of_39_completed-137749">
+  <img alt="MIT license" src="https://img.shields.io/badge/license-MIT-684ab4">
 </p>
 
 <p align="center">
@@ -18,11 +23,12 @@
 </p>
 
 <table>
-<tr><th>RUA 0.1.11 as shipped</th><th>With Argonomy</th></tr>
+<tr><th width="50%">RUA 0.1.11 as shipped</th><th width="50%">With Argonomy</th></tr>
 <tr>
-<td valign="top"><img src="docs/img/before-panel.jpg" alt="RUA's task panel as shipped: a task box and the line Each task starts a new run; history is not carried over" width="360"></td>
-<td valign="top"><img src="docs/img/after-panel.png" alt="The task panel with Argonomy: blocks for talking to the robot, lessons kept between runs with a switch beside each, and runs compared" width="360"></td>
+<td align="center" valign="top"><img src="docs/img/before-panel.jpg" alt="RUA's task panel as shipped: a task box and the line Each task starts a new run; history is not carried over" height="560"></td>
+<td align="center" valign="top"><img src="docs/img/after-panel.png" alt="The task panel with Argonomy: blocks for talking to the robot and for lessons kept between runs, each with its own switch" height="560"></td>
 </tr>
+<tr><td colspan="2" align="center"><img src="docs/img/after-runs.png" alt="The Runs compared panel: a one-line takeaway, turns, seconds and input tokens with and without lessons, turns in each run, a labelled timeline, and a table of the latest runs" width="100%"></td></tr>
 </table>
 
 RUA's example viewer states its own limits: "Multi-turn user prompting, steering an active run with additional instructions, and memory between runs are outside the example's scope." Argonomy adds all three to RUA's viewer and agent loop, as one patch. Built at the Hebbian x Gemini Robotics and Physical AI Hackathon, Singapore, 29 November 2026.
@@ -34,23 +40,32 @@ RUA's example viewer states its own limits: "Multi-turn user prompting, steering
 | **Steering in flight** | Say or type a correction while the arm moves. The arm stops, the command the model had already chosen is refused, and the run carries on with your message in front of the model. |
 | **Follow-up** | After a run, say "now put it back". The new run is told the earlier task and how it ended. |
 | **Operator control** | Every lesson is readable, has its own switch and a track record of the runs it was in. One switch turns all lessons off. You can add your own advice in one line. |
-| **Measurement** | Every run records turns, seconds, lessons used and corrections. The panel draws turns with lessons against without. |
+| **Measurement** | Every run records turns, seconds, tokens, lessons used and corrections. A Runs compared panel under the scene charts turns, seconds and input tokens with lessons against without, turns run by run, and a timeline of runs with operator messages marked. |
+| **Lessons stay short** | An agent lesson that mostly repeats a kept one is not stored again. A run is given at most 8: operator advice first, then the most proven. |
 | **Voice** | Hold to talk for input. Optionally, lessons and replies are read aloud. |
 | **Hands-free voice with Gemini Live** | Press "Talk hands-free" and talk to the robot like a coworker, from the very first task. It greets you, asks when a request is vague, answers questions such as "what are you doing?" while it works, takes corrections mid-run, and stops when you say stop. Questions and small talk get an answer, not an action. Live calls the panel's own actions as tools (tell the robot, stop, keep advice, status), so it never moves the arm itself. A spoken "stop" is also matched in the browser, and a robot update Live is passing on can never start or redirect a run. |
 
-The panel uses the viewer's own blocks, fonts and components. Nothing in RUA's interface is removed. One line of its text is changed: "Each task starts a new run; history is not carried over" now says that lessons are.
+The panel uses the viewer's own blocks, fonts and components. Nothing in RUA's interface is removed. Two things of RUA's own are changed: the line "Each task starts a new run; history is not carried over" now says that lessons are, the Provider and Model pickers lose a small inset so they line up with the blocks below, and a Runs compared panel is added under the scene.
 
 ## Results
-Measured on 29 November 2026, 15:05 to 15:15 SGT, through the patched viewer with `gemini-4-neon` at low reasoning effort. The arm was **RUA's no-physics stand-in with no camera**, so these show the software path working with a real model. They say nothing yet about a physical arm.
+Measured on 29 November 2026, 15:05 to 15:38 SGT, through the patched viewer with `gemini-4-neon` at low reasoning effort. The arm was **RUA's no-physics stand-in with no camera**, so these show the software path working with a real model. They say nothing yet about a physical arm.
 
-**Lessons cut model turns on a repeated task.** Task: raise the gripper 50 mm, lower it back, finish. Runs alternated with lessons on and off.
+**39 runs, 39 completed.** 28 of them were a benchmark of two tasks, alternating lessons off and on, starting with no lessons kept.
 
-| | Runs | Completed | Avg turns | Avg seconds | Avg input tokens | Avg output tokens |
-|---|---|---|---|---|---|---|
-| With lessons | 3 | 3 | 2.0 | 20.2 | 10,572 | 676 |
-| Without lessons | 3 | 3 | 3.0 | 26.5 | 16,733 | 1,264 |
+| Task | Lessons | Runs | Completed | Avg turns | Avg seconds | Avg input tokens | Avg output tokens |
+|------|---------|------|-----------|-----------|-------------|------------------|-------------------|
+| Raise the gripper 50 mm, lower it back | With | 7 | 7 | 2.0 | 17.1 | 9,916 | 573 |
+| | Without | 9 | 9 | 3.0 | 27.1 | 16,965 | 1,170 |
+| Trace a 40 mm square, open and close the gripper | With | 6 | 6 | 3.0 | 41.5 | 19,342 | 1,301 |
+| | Without | 6 | 6 | 3.2 | 42.3 | 21,751 | 2,043 |
+| Both tasks | With | 13 | 13 | 2.5 | 28.4 | 14,267 | 909 |
+| | Without | 15 | 15 | 3.1 | 33.2 | 18,879 | 1,519 |
 
-Three runs each is too few to claim a rate. Every run with lessons took 2 turns and every run without took 3.
+What this says, and what it does not:
+- On the simple task lessons took a third off the turns (3.0 to 2.0), 37% off the time and 42% off the input tokens. Every run with lessons took 2 turns and every run without took 3.
+- On the longer task lessons barely changed turns or time (41.5 s against 42.3 s). They cut output tokens by about a third. Most of that run is arm motion, which lessons do not shorten.
+- Completion was 100% both ways, so on this stand-in these runs show nothing about success rate.
+- The groups are small. One "with" run in the first task had no lessons to use yet, so it counts as "without".
 
 | Check | What happened |
 |-------|---------------|
@@ -58,9 +73,9 @@ Three runs each is too few to claim a rate. Every run with lessons took 2 turns 
 | The agent writes useful lessons | After its first motion run it wrote: "Execute both the raise to [391.4, 0, 276.5] mm and the return to [391.4, 0, 226.5] mm in a single two-step action_sequence". The next run did exactly that. |
 | Steering | During a five-repeat task we sent "Change of plan: stop the raising and lowering. Open the gripper fully instead, then finish." Reply: "Followed the operator's updated instruction". Gripper read 1.0 afterwards. |
 | Follow-up | Then "Now close it again." with no other context. Reply: "Closed the gripper". Gripper read 0.0. |
-| Track record | The advice lesson showed "in 1 run, 1 completed" after its run. |
+| Near-duplicate lessons | Before the fix, 6 runs left 8 agent lessons that said nearly the same. After it, 28 runs left 5. |
 
-**A weakness the runs exposed:** the agent wrote a near-identical lesson after most runs, so six runs left eight agent lessons. Only exact duplicates are skipped today.
+Estimated model cost for all 39 runs: about 1.75 US dollars, from the token counts at the rates the viewer's own estimate implies.
 
 Reproduce the table from your own runs:
 ```sh
@@ -135,7 +150,7 @@ sequenceDiagram
 | `POST /api/voice/session` | Returns a single-use Gemini Live token, so the browser never holds the viewer's key |
 
 ### Files the patch touches
-All paths are under `examples/typescript/` in RUA. 27 files, 2,428 lines added, 27 removed, no new dependencies.
+All paths are under `examples/typescript/` in RUA. 28 files, 2,773 lines added, 28 removed, no new dependencies.
 
 | File | Change |
 |------|--------|
@@ -160,7 +175,7 @@ All paths are under `examples/typescript/` in RUA. 27 files, 2,428 lines added, 
 ```sh
 cd rua-checkout && pnpm test:viewer
 ```
-229 tests: RUA's own 207 plus 22 of ours. They use a scripted model and a scripted station, so they need no key and no arm. On 29 Nov 2026, 15:30 SGT, all 22 of ours passed and 227 of 229 overall. Two of RUA's own tests in `typescript-client/tests/station-connection.test.ts` time out at 5 s on our machine, in a plain terminal too. The patch does not touch that client or those tests, they passed earlier the same day, and we have not found the cause.
+230 tests: RUA's own 207 plus 23 of ours. They use a scripted model and a scripted station, so they need no key and no arm. On 29 Nov 2026, 16:40 SGT, all 23 of ours passed and 228 of 230 overall. Two of RUA's own tests in `typescript-client/tests/station-connection.test.ts` time out at 5 s on one of our machines, in a plain terminal too. The patch does not touch that client or those tests, and they passed in an earlier run.
 
 | Our tests cover | File |
 |-----------------|------|
@@ -174,6 +189,7 @@ cd rua-checkout && pnpm test:viewer
 | Operator advice is used like any other lesson | `lessons.test.ts` |
 | A message to a run that has ended is refused | `lessons.test.ts` |
 | Lessons on disk survive a restart, skip duplicates and remember their switch | `lessons.test.ts` |
+| An agent lesson that rewords a kept one is dropped; operator advice never is | `lessons.test.ts` |
 | The thread shows the task, the operator's message, the reply and the lesson in order | `task-thread.test.ts` |
 | A run with no messages and no lessons reads as before | `task-thread.test.ts` |
 | A voice token is minted with the viewer's key, else the browser's, and a refusal is a gateway error | `server.test.ts` |
@@ -185,20 +201,21 @@ cd rua-checkout && pnpm test:viewer
 | The microphone worklet keeps sending chunks after the first | `pcm-capture-worklet.test.ts` |
 
 ## Status
-| Part | State on 29 Nov 2026, 15:15 SGT |
+| Part | State on 29 Nov 2026, 16:40 SGT |
 |------|-----------------------------------|
 | Memory, steering, follow-up | Working with `gemini-4-neon` on RUA's stand-in arm. See [Results](#results). |
 | Operator panel | Working in the browser |
 | A run on a physical SO-101 with cameras | Not yet done |
 | Hold to talk, read aloud | Written. Not yet tried with a microphone or speakers. |
 | Hands-free voice with Gemini Live | Checked against the real Live API from Node: greeting, small talk with no action, a task, a mid-run question answered from progress notes, a correction, spoken 48 kHz audio ("Robot, pick up the red cube" became a `tell_robot` call, "Stop!" a `stop_robot` call) and spoken replies. The switch and the microphone worklet were checked in the viewer. Tried in Chrome on 29 Nov 2026, 16:18 SGT: the operator said "Can you put the Kit Kat onto the tray?" and Live started that run on the stand-in arm. Not yet tried on a physical arm. |
-| Turns bars and the New mark in the panel | Written. Not yet looked at with real runs on screen. |
+| Charts and timeline in the panel | Working in the browser with the benchmark runs |
 | Our own follower arm | Motors numbered and calibrated, but it cannot be enabled: its base motor runs away when powered. See [docs/ARM.md](docs/ARM.md). |
 
 ### Known limits
-- Near-duplicate lessons pile up. Only exact repeats are skipped, and there is no cap on how many are sent.
-- Every operator message stops the arm, even one that does not change the plan. With hands-free voice, so does any stray speech Live passes on as an instruction, so the switch is off by default.
-- A hands-free voice session ends at Live's time limit and the switch turns off. Turn it on again to continue.
+- Near-duplicates are found by shared words and numbers, not meaning. Two different lessons about the same positions can be taken for one.
+- Agent lessons carry positions in millimetres. They suit the arm and layout they were learned on, not another.
+- Every operator message stops the arm, even one that does not change the plan. With hands-free voice, so does any stray speech Live passes on as an instruction, which is why voice stays off until you press "Talk hands-free".
+- A hands-free voice session ends at Live's time limit and voice turns off. Press "Talk hands-free" again to continue.
 - A follow-up carries the previous task and its last line, not its whole plan.
 - The new routes are as open as RUA's own run routes. Keep the viewer on a trusted network.
 
@@ -218,6 +235,7 @@ cd rua-checkout && pnpm test:viewer
 ## Next steps
 None of this is built yet.
 
+- A timeline inside each run: model thinking, arm moving and operator messages as bars. With two arms, one row per arm, which is also the base for scheduling work across them.
 - Group lessons into named skills, one per job, loaded only when relevant, and merge near-duplicates.
 - Save the working action sequence as a program, which RUA can already compile and move between arms.
 - Send the patch to Hebbian as a pull request.
