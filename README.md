@@ -23,11 +23,12 @@
 </p>
 
 <table>
-<tr><th>RUA 0.1.11 as shipped</th><th>With Argonomy</th></tr>
+<tr><th width="50%">RUA 0.1.11 as shipped</th><th width="50%">With Argonomy</th></tr>
 <tr>
-<td valign="top"><img src="docs/img/before-panel.jpg" alt="RUA's task panel as shipped: a task box and the line Each task starts a new run; history is not carried over" width="360"></td>
-<td valign="top"><img src="docs/img/after-panel.png" alt="The task panel with Argonomy: blocks for talking to the robot, lessons kept between runs with a switch beside each, and runs compared" width="360"></td>
+<td align="center" valign="top"><img src="docs/img/before-panel.jpg" alt="RUA's task panel as shipped: a task box and the line Each task starts a new run; history is not carried over" height="560"></td>
+<td align="center" valign="top"><img src="docs/img/after-panel.png" alt="The task panel with Argonomy: blocks for talking to the robot and for lessons kept between runs, each with its own switch" height="560"></td>
 </tr>
+<tr><td colspan="2" align="center"><img src="docs/img/after-runs.png" alt="The Runs compared panel: turns, seconds and input tokens with and without lessons, turns run by run, and a timeline of runs" width="100%"></td></tr>
 </table>
 
 RUA's example viewer states its own limits: "Multi-turn user prompting, steering an active run with additional instructions, and memory between runs are outside the example's scope." Argonomy adds all three to RUA's viewer and agent loop, as one patch. Built at the Hebbian x Gemini Robotics and Physical AI Hackathon, Singapore, 29 November 2026.
@@ -39,11 +40,11 @@ RUA's example viewer states its own limits: "Multi-turn user prompting, steering
 | **Steering in flight** | Say or type a correction while the arm moves. The arm stops, the command the model had already chosen is refused, and the run carries on with your message in front of the model. |
 | **Follow-up** | After a run, say "now put it back". The new run is told the earlier task and how it ended. |
 | **Operator control** | Every lesson is readable, has its own switch and a track record of the runs it was in. One switch turns all lessons off. You can add your own advice in one line. |
-| **Measurement** | Every run records turns, seconds, tokens, lessons used and corrections. The panel charts turns, seconds and input tokens with lessons against without, turns run by run, and a timeline of runs with operator messages marked. |
+| **Measurement** | Every run records turns, seconds, tokens, lessons used and corrections. A full-width Runs compared panel charts turns, seconds and input tokens with lessons against without, turns run by run, and a timeline of runs with operator messages marked. |
 | **Lessons stay short** | An agent lesson that mostly repeats a kept one is not stored again. A run is given at most 8: operator advice first, then the most proven. |
 | **Voice** | Hold to talk for input. Optionally, lessons and replies are read aloud. |
 
-The panel uses the viewer's own blocks, fonts and components. Nothing in RUA's interface is removed. Two things of RUA's own are changed: the line "Each task starts a new run; history is not carried over" now says that lessons are, and the Provider and Model pickers lose a small inset so they line up with the blocks below.
+The panel uses the viewer's own blocks, fonts and components. Nothing in RUA's interface is removed. Two things of RUA's own are changed: the line "Each task starts a new run; history is not carried over" now says that lessons are, the Provider and Model pickers lose a small inset so they line up with the blocks below, and a Runs compared panel is added above Joint telemetry.
 
 ## Results
 Measured on 29 November 2026, 15:05 to 15:38 SGT, through the patched viewer with `gemini-4-neon` at low reasoning effort. The arm was **RUA's no-physics stand-in with no camera**, so these show the software path working with a real model. They say nothing yet about a physical arm.
@@ -144,7 +145,7 @@ sequenceDiagram
 | `POST /api/runs` with `useLessons: false` | Runs with no lessons, for comparison |
 
 ### Files the patch touches
-All paths are under `examples/typescript/` in RUA. 20 files, 1,721 lines added, 26 removed, no new dependencies.
+All paths are under `examples/typescript/` in RUA. 21 files, 1,751 lines added, 26 removed, no new dependencies.
 
 | File | Change |
 |------|--------|

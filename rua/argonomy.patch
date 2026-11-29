@@ -1350,6 +1350,26 @@ index ecd4067..ef163e9 100644
 +    body: JSON.stringify(body),
 +  };
 +}
+diff --git a/examples/typescript/viewer/src/app/workspace.tsx b/examples/typescript/viewer/src/app/workspace.tsx
+index 3941de4..a0f2441 100644
+--- a/examples/typescript/viewer/src/app/workspace.tsx
++++ b/examples/typescript/viewer/src/app/workspace.tsx
+@@ -15,6 +15,7 @@ import { Card } from "@/components/ui/card.js";
+ import { agentApi } from "../agent-api.js";
+ import { errorMessage } from "../errors.js";
+ import { AgentControl } from "../features/agent/agent-control.js";
++import { RunsCompared } from "../features/agent/operator-panel.js";
+ import { useAgentRun } from "../features/agent/use-agent-run.js";
+ import {
+   type CameraRoomState,
+@@ -650,6 +651,7 @@ export function WorkspaceApp({
+             {renderAdditionalControls?.(run)}
+           </Card>
+         </div>
++        <RunsCompared agent={agent} />
+         <details
+           className="telemetry-panel"
+           onToggle={(event) => setTelemetryOpen(event.currentTarget.open)}
 diff --git a/examples/typescript/viewer/src/features/agent/agent-control.tsx b/examples/typescript/viewer/src/features/agent/agent-control.tsx
 index f6ee017..682c013 100644
 --- a/examples/typescript/viewer/src/features/agent/agent-control.tsx
@@ -1416,10 +1436,10 @@ index f6ee017..682c013 100644
        {!settingsLocked &&
 diff --git a/examples/typescript/viewer/src/features/agent/operator-panel.tsx b/examples/typescript/viewer/src/features/agent/operator-panel.tsx
 new file mode 100644
-index 0000000..b22d97e
+index 0000000..06a7248
 --- /dev/null
 +++ b/examples/typescript/viewer/src/features/agent/operator-panel.tsx
-@@ -0,0 +1,692 @@
+@@ -0,0 +1,720 @@
 +// WHY: The operator's side of a run. A message during a run steers it, a message after a run
 +// starts a follow-up that knows the last one, and lessons kept between runs can be switched off.
 +// Each section is a `control-options` block, the same element the viewer uses for Run options.
@@ -1443,7 +1463,7 @@ index 0000000..b22d97e
 +const LESSON_POLL_MILLISECONDS = 3000;
 +const NEW_LESSON_HIGHLIGHT_MILLISECONDS = 8000;
 +const STOP_WORDS = /^(stop|halt|freeze)[.!]*$/i;
-+const RUNS_SHOWN = 4;
++const RUNS_SHOWN = 6;
 +const RUNS_ON_TIMELINE = 12;
 +const RUNS_CHARTED = 30;
 +// The viewer's own chart colours, so the bars match Joint telemetry.
@@ -1672,6 +1692,141 @@ index 0000000..b22d97e
 +  );
 +}
 +
++// WHY: The comparison needs width, so it is a full-width workspace panel beside Joint telemetry
++// instead of one more block in the narrow control column.
++export function RunsCompared({
++  agent,
++}: {
++  agent: ReturnType<typeof useAgentRun>;
++}) {
++  const { baseUrl } = agent;
++  const reachable = agent.status === "reachable";
++  const [history, setHistory] = useState<Run[]>([]);
++  useEffect(() => {
++    if (!reachable) return;
++    let cancelled = false;
++    const load = () =>
++      agentApi.history(baseUrl).then(
++        (runs) => {
++          if (!cancelled) setHistory(runs);
++        },
++        () => {},
++      );
++    void load();
++    const timer = setInterval(load, LESSON_POLL_MILLISECONDS);
++    return () => {
++      cancelled = true;
++      clearInterval(timer);
++    };
++  }, [baseUrl, reachable]);
++
++  const ranWith = history.filter((past) => (past.memory?.lessonsUsed ?? 0) > 0);
++  const ranWithout = history.filter((past) => past.memory?.lessonsUsed === 0);
++  const turnsOf = MEASURES[0]?.of ?? (() => null);
++  const comparable =
++    measured(ranWith, turnsOf).length > 0 &&
++    measured(ranWithout, turnsOf).length > 0;
++  // The history is newest first; the charts read left to right in time.
++  const charted = history
++    .filter((past) => past.phase.state === "ended" && past.usage)
++    .slice(0, RUNS_CHARTED)
++    .reverse();
++
++  return (
++    <details className="telemetry-panel" open>
++      <summary>
++        Runs compared{" "}
++        <span>
++          {comparable ? (
++            <>
++              <span style={{ color: WITH_LESSONS_COLOR, marginLeft: 0 }}>
++                {ranWith.length} with lessons
++              </span>
++              <span style={{ color: WITHOUT_LESSONS_COLOR }}>
++                {ranWithout.length} without
++              </span>
++            </>
++          ) : (
++            "With and without lessons"
++          )}
++        </span>
++      </summary>
++      {comparable ? (
++        <div className="joint-charts">
++          <div className="joint-chart grid content-start gap-3">
++            <p className="text-xs">Averages per finished run</p>
++            {MEASURES.map((measure) => {
++              const withValue = average(measured(ranWith, measure.of));
++              const withoutValue = average(measured(ranWithout, measure.of));
++              if (withValue === null || withoutValue === null) return null;
++              const longest = Math.max(withValue, withoutValue, 1);
++              return (
++                <div key={measure.label} className="grid gap-1">
++                  <p className="text-xs">{measure.label}</p>
++                  <Bar
++                    label="With lessons"
++                    value={withValue}
++                    longest={longest}
++                    digits={measure.digits}
++                    filled
++                  />
++                  <Bar
++                    label="Without lessons"
++                    value={withoutValue}
++                    longest={longest}
++                    digits={measure.digits}
++                    filled={false}
++                  />
++                </div>
++              );
++            })}
++          </div>
++          <div className="joint-chart grid content-start gap-3">
++            <TurnsOverRuns runs={charted} />
++            <RunTimeline runs={history.slice(0, RUNS_ON_TIMELINE).reverse()} />
++          </div>
++          <div className="joint-chart grid content-start gap-2">
++            <p className="text-xs">Latest runs</p>
++            <ul className="m-0 grid list-none gap-2 p-0">
++              {history.slice(0, RUNS_SHOWN).map((past) => (
++                <li key={past.id} className="grid gap-0.5">
++                  <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-2">
++                    <span
++                      className="truncate text-xs"
++                      title={past.request.task}
++                    >
++                      {past.request.task}
++                    </span>
++                    <span className="text-xs tabular-nums">
++                      {past.phase.state === "ended"
++                        ? past.phase.outcome.kind
++                        : past.phase.state}
++                      {past.usage
++                        ? `, ${plural(past.usage.turns, "turn")}`
++                        : ""}
++                      {runSeconds(past) !== null
++                        ? `, ${runSeconds(past)} s`
++                        : ""}
++                    </span>
++                  </div>
++                  <p className="text-xs text-muted-foreground">
++                    {whatChanged(past)}
++                  </p>
++                </li>
++              ))}
++            </ul>
++          </div>
++        </div>
++      ) : (
++        <p className="mt-3 text-xs">
++          Run the same task once with lessons and once without to compare turns,
++          seconds and tokens here.
++        </p>
++      )}
++    </details>
++  );
++}
++
 +export function OperatorPanel({
 +  agent,
 +  onStartRun,
@@ -1692,7 +1847,6 @@ index 0000000..b22d97e
 +  const [listening, setListening] = useState(false);
 +  const recognizer = useRef<SpeechRecognizer | null>(null);
 +  const [lessons, setLessons] = useState<Lesson[]>([]);
-+  const [history, setHistory] = useState<Run[]>([]);
 +  const [fresh, setFresh] = useState<ReadonlySet<string>>(new Set());
 +  const [opened, setOpened] = useState<string | null>(null);
 +  const known = useRef<Set<string> | null>(null);
@@ -1707,13 +1861,12 @@ index 0000000..b22d97e
 +    if (!reachable) return;
 +    let cancelled = false;
 +    const load = () =>
-+      Promise.all([agentApi.lessons(baseUrl), agentApi.history(baseUrl)]).then(
-+        ([kept, runs]) => {
++      agentApi.lessons(baseUrl).then(
++        (kept) => {
 +          if (cancelled) return;
 +          // INVARIANT: Lessons present at the first load are not new.
 +          known.current ??= new Set(kept.map((lesson) => lesson.id));
 +          setLessons(kept);
-+          setHistory(runs);
 +        },
 +        () => {},
 +      );
@@ -1828,16 +1981,6 @@ index 0000000..b22d97e
 +    typeof window !== "undefined" &&
 +    ("SpeechRecognition" in window || "webkitSpeechRecognition" in window);
 +  const runState = !run ? "No run yet" : active ? "Run active" : "Run ended";
-+  const ranWith = history.filter((past) => (past.memory?.lessonsUsed ?? 0) > 0);
-+  const ranWithout = history.filter((past) => past.memory?.lessonsUsed === 0);
-+  const comparable =
-+    measured(ranWith, MEASURES[0]?.of ?? (() => null)).length > 0 &&
-+    measured(ranWithout, MEASURES[0]?.of ?? (() => null)).length > 0;
-+  // The history is newest first; the chart reads left to right in time.
-+  const charted = history
-+    .filter((past) => past.phase.state === "ended" && past.usage)
-+    .slice(0, RUNS_CHARTED)
-+    .reverse();
 +  const lessonsOn = lessons.filter((lesson) => lesson.on).length;
 +
 +  return (
@@ -2013,101 +2156,6 @@ index 0000000..b22d97e
 +            Keep
 +          </Button>
 +        </form>
-+      </details>
-+
-+      <details className="control-options" open>
-+        <summary>Runs compared</summary>
-+        {history.length === 0 ? (
-+          <p className="text-xs">No runs yet.</p>
-+        ) : (
-+          <>
-+            {comparable ? (
-+              <>
-+                <p className="text-xs">
-+                  Averages per finished run:{" "}
-+                  <span style={{ color: WITH_LESSONS_COLOR }}>
-+                    {ranWith.length} with lessons
-+                  </span>
-+                  ,{" "}
-+                  <span style={{ color: WITHOUT_LESSONS_COLOR }}>
-+                    {ranWithout.length} without
-+                  </span>
-+                </p>
-+                {MEASURES.map((measure) => {
-+                  const withValue = average(measured(ranWith, measure.of));
-+                  const withoutValue = average(
-+                    measured(ranWithout, measure.of),
-+                  );
-+                  if (withValue === null || withoutValue === null) return null;
-+                  const longest = Math.max(withValue, withoutValue, 1);
-+                  return (
-+                    <div key={measure.label} className="grid gap-1">
-+                      <p className="text-xs">{measure.label}</p>
-+                      <Bar
-+                        label="With lessons"
-+                        value={withValue}
-+                        longest={longest}
-+                        digits={measure.digits}
-+                        filled
-+                      />
-+                      <Bar
-+                        label="Without lessons"
-+                        value={withoutValue}
-+                        longest={longest}
-+                        digits={measure.digits}
-+                        filled={false}
-+                      />
-+                    </div>
-+                  );
-+                })}
-+                <TurnsOverRuns runs={charted} />
-+              </>
-+            ) : (
-+              <p className="text-xs">
-+                Run the same task once with lessons and once without to compare
-+                turns here.
-+              </p>
-+            )}
-+            <details>
-+              <summary className="cursor-pointer text-xs">
-+                Timeline and each run
-+              </summary>
-+              <div className="mt-2 grid gap-3">
-+                <RunTimeline
-+                  runs={history.slice(0, RUNS_ON_TIMELINE).reverse()}
-+                />
-+                <ul className="m-0 grid list-none gap-2 p-0">
-+                  {history.slice(0, RUNS_SHOWN).map((past) => (
-+                    <li key={past.id} className="grid gap-0.5">
-+                      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-2">
-+                        <span
-+                          className="truncate text-xs"
-+                          title={past.request.task}
-+                        >
-+                          {past.request.task}
-+                        </span>
-+                        <span className="text-xs tabular-nums">
-+                          {past.phase.state === "ended"
-+                            ? past.phase.outcome.kind
-+                            : past.phase.state}
-+                          {past.usage
-+                            ? `, ${plural(past.usage.turns, "turn")}`
-+                            : ""}
-+                          {runSeconds(past) !== null
-+                            ? `, ${runSeconds(past)} s`
-+                            : ""}
-+                        </span>
-+                      </div>
-+                      <p className="text-xs text-muted-foreground">
-+                        {whatChanged(past)}
-+                      </p>
-+                    </li>
-+                  ))}
-+                </ul>
-+              </div>
-+            </details>
-+          </>
-+        )}
 +      </details>
 +    </section>
 +  );
