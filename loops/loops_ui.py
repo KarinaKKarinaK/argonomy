@@ -21,10 +21,13 @@ never grants, so other web pages cannot drive the arm through it.
 import http.client
 import json
 import os
+import re
 import subprocess
 import threading
 import time
+import urllib.error
 import urllib.request
+from urllib.parse import parse_qs, urlsplit
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -39,6 +42,7 @@ VIEWER_NAMES = {"argonomy": "Argonomy", "stock": "Stock RUA"}
 COOKIE = "rua_viewer"
 RUA_PYTHON = HERE / "rua_eval" / ".venv" / "bin" / "python"
 STUDIO = HERE / "loops_studio.html"
+LIVEKIT_CLIENT = HERE / "rua" / "node_modules" / "livekit-client" / "dist" / "livekit-client.umd.js"
 ARM_ACTIONS = {"enable", "disable", "stop", "clear_fault"}
 ARM_CODE = """
 import asyncio, sys
@@ -55,9 +59,11 @@ HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization", 
        "transfer-encoding", "upgrade", "content-length", "host"}
 AGENTS = ["amp", "harness", "embo", "react", "noop"]
 MODELS = ["gemini-4-neon", "gemini-4-hydrogen", "gemini-4-carbon", "gemini-4-argon"]
+CAMERA_NAME = re.compile(r"[a-z0-9_]{1,40}")
+PHONE_LABEL = re.compile(r"[a-z0-9_]{1,34}")
 
 
-def fetch_json(url: str, timeout: float = 1.5) -> dict | None:
+def fetch_json(url: str, timeout: float = 1.5) -> dict | list | None:
     try:
         with urllib.request.urlopen(url, timeout=timeout) as response:
             return json.loads(response.read())
@@ -71,6 +77,11 @@ def reachable(url: str, timeout: float = 1.5) -> bool:
             return response.status == 200
     except Exception:
         return False
+
+
+def media_base(prefer_sim: bool = False) -> tuple[str, str] | None:
+    choices = ((SIM, "stand-in"),) if prefer_sim else ((REAL, "real"), (SIM, "stand-in"))
+    return next(((url, label) for url, label in choices if reachable(url + "/state")), None)
 
 
 def arm(url: str) -> dict | None:
@@ -96,11 +107,14 @@ class Run:
     def active(self) -> bool:
         return self.process is not None and self.process.poll() is None
 
-    def start(self, agent: str, task: str, sim: bool, model: str, max_turns: int, max_seconds: int) -> None:
+    def start(self, agent: str, task: str, sim: bool, model: str, max_turns: int, max_seconds: int,
+              camera: str) -> None:
         with self.lock:
             if self.active():
                 raise RuntimeError("a run is already going")
-            env = {**os.environ, "PYTHONUNBUFFERED": "1", "GEMINI_MODEL": model,
+            if not CAMERA_NAME.fullmatch(camera):
+                raise ValueError("invalid camera name")
+            env = {**os.environ, "PYTHONUNBUFFERED": "1", "GEMINI_MODEL": model, "CAMERA": camera,
                    "MAX_TURNS": str(max_turns), "MAX_SECONDS": str(max_seconds), "SIM": "1" if sim else "0"}
             self.output = ""
             self.label = f"{agent} on {'the stand-in arm' if sim else 'the REAL arm'}: {task}"
@@ -204,10 +218,12 @@ def viewers() -> dict:
     return out
 
 
-def status() -> dict:
+def status(prefer_sim: bool = False) -> dict:
+    media = media_base(prefer_sim)
     return {
         "station": arm(REAL), "sim": arm(SIM),
-        "camera": reachable(REAL + "/cameras/wrist", 3),
+        "camera_station": media[1] if media else None,
+        "cameras": (fetch_json(media[0] + "/cameras") or []) if media else [],
         "viewers": viewers(),
         "run": RUN.view(), "results": recent_results(),
     }
@@ -302,13 +318,36 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json({"arm": arm_detail(SIM if sim else REAL), "target": "sim" if sim else "real"})
         elif path == "/loops/switcher.js":
             self.send(200, SWITCHER.encode(), "text/javascript; charset=utf-8")
+        elif path == "/loops/livekit-client.js":
+            if LIVEKIT_CLIENT.is_file():
+                self.send(200, LIVEKIT_CLIENT.read_bytes(), "text/javascript; charset=utf-8")
+            else:
+                self.send(503, b"LiveKit client is not installed; run loops/setup.sh", "text/plain")
         elif path == "/loops/api/viewers":
             self.send_json({"selected": selected_viewer(self.headers.get("Cookie")), "viewers": viewers()})
         elif path == "/loops/api/status":
-            self.send_json({**status(), "selected": selected_viewer(self.headers.get("Cookie"))})
+            prefer_sim = parse_qs(urlsplit(self.path).query).get("target") == ["sim"]
+            self.send_json({**status(prefer_sim), "selected": selected_viewer(self.headers.get("Cookie"))})
+        elif path == "/loops/api/livekit-access":
+            prefer_sim = parse_qs(urlsplit(self.path).query).get("target") == ["sim"]
+            media = media_base(prefer_sim)
+            access = fetch_json(media[0] + "/media/access-token") if media else None
+            if isinstance(access, dict) and access.get("server_url") and access.get("token"):
+                self.send_json(access)
+            else:
+                self.send_json({"error": "LiveKit is not ready on the selected station"}, 503)
         elif path == "/loops/api/camera":
+            query = parse_qs(urlsplit(self.path).query)
+            name = query.get("name", ["wrist"])[0]
+            if not CAMERA_NAME.fullmatch(name):
+                self.send(400, b"invalid camera name", "text/plain")
+                return
+            media = media_base(query.get("target") == ["sim"])
+            if media is None:
+                self.send(503, b"station is down", "text/plain")
+                return
             try:
-                with urllib.request.urlopen(REAL + "/cameras/wrist", timeout=3) as response:
+                with urllib.request.urlopen(media[0] + "/cameras/" + name, timeout=3) as response:
                     self.send(200, response.read(), "image/jpeg")
             except Exception:
                 self.send(503, b"", "text/plain")
@@ -386,6 +425,23 @@ class Handler(BaseHTTPRequestHandler):
             if self.path == "/loops/api/arm":
                 self.send_json({"ok": True, "output": arm_action(str(body.get("action")), bool(body.get("sim")))})
                 return
+            if self.path == "/loops/api/phone-invite":
+                label = str(body.get("label", "")).strip().lower()
+                if not PHONE_LABEL.fullmatch(label):
+                    raise ValueError("use 1–34 lowercase letters, digits or underscores for the phone label")
+                media = media_base(body.get("sim") is True)
+                if media is None:
+                    raise ValueError("RUA station is down. Select Start stand-in or connect the SO-101 and select Start station")
+                request = urllib.request.Request(
+                    media[0] + "/media/phone-invites", data=json.dumps({"label": label}).encode(),
+                    headers={"Content-Type": "application/json"}, method="POST")
+                try:
+                    with urllib.request.urlopen(request, timeout=10) as response:
+                        self.send_json({**json.load(response), "station": media[1]})
+                except urllib.error.HTTPError as error:
+                    detail = error.read().decode(errors="replace")[:300]
+                    raise ValueError(detail or "LiveKit phone invite failed") from error
+                return
             if self.path == "/loops/api/select":
                 which = body.get("which")
                 if which not in VIEWERS:
@@ -404,7 +460,8 @@ class Handler(BaseHTTPRequestHandler):
                 if not task or agent not in AGENTS:
                     raise ValueError("choose a loop and write a task")
                 RUN.start(agent, task, bool(body.get("sim")), str(body.get("model") or MODELS[0]),
-                          int(body.get("max_turns") or 30), int(body.get("max_seconds") or 600))
+                          int(body.get("max_turns") or 30), int(body.get("max_seconds") or 600),
+                          str(body.get("camera") or "wrist"))
                 self.send_json({"ok": True})
             elif self.path == "/loops/api/run/answer":
                 RUN.answer(str(body.get("text", "")))

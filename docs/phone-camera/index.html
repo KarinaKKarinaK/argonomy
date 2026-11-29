@@ -1,0 +1,32 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101827">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; connect-src https: wss:; media-src blob:; img-src 'self' data:; base-uri 'none'; form-action 'none'">
+  <title>Loops phone camera</title>
+  <link rel="stylesheet" href="phone.css">
+  <script defer src="livekit-client.umd.js"></script>
+  <script defer src="phone.js"></script>
+</head>
+<body>
+  <main>
+    <h1>Loops phone camera</h1>
+    <p class="intro">Stream this phone directly to the RUA station through LiveKit. Keep the page open and the phone unlocked.</p>
+    <video id="preview" autoplay muted playsinline></video>
+    <div class="controls">
+      <label>Camera
+        <select id="facing"><option value="environment">Back</option><option value="user">Front</option></select>
+      </label>
+      <label>Video
+        <select id="size"><option value="640x480">640 × 480 · fastest</option><option value="960x540">960 × 540 · sharper</option></select>
+      </label>
+    </div>
+    <div class="buttons"><button id="start" disabled>Start streaming</button><button id="stop" disabled>Stop</button></div>
+    <p id="status" role="status">Reading invite…</p>
+    <p id="stats" aria-live="off"></p>
+    <p class="note">Target: 30 fps. Actual rate depends on the phone and connection. No microphone is used.</p>
+  </main>
+</body>
+</html>

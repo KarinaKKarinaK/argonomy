@@ -62,11 +62,12 @@ select:focus,input:focus,textarea:focus{outline:2px solid var(--acc);outline-off
 .switch:checked{background:var(--acc)}.switch:checked::after{left:16px}
 .note{font-size:13px;color:var(--mut);margin:6px 0 0}
 .msg{font-size:13px;color:var(--mut);min-height:18px;margin-top:6px;word-break:break-word}
+.phone-invite{display:grid;gap:8px;margin-top:10px}.phone-invite img{width:150px;max-width:100%;background:#fff}
 /* right */
 .main{display:grid;grid-template-rows:minmax(260px,46%) 1fr;gap:12px;min-height:0}
 .viewer{display:grid;grid-template-columns:1fr 260px;overflow:hidden}
 .cam{position:relative;background:var(--cam);border-radius:14px 0 0 14px;display:grid;place-items:center;min-height:0}
-.cam img{width:100%;height:100%;object-fit:contain}
+.cam img,.cam video{width:100%;height:100%;object-fit:contain}
 .cam .empty{color:#c9ced6;font-size:14px;text-align:center;padding:20px}
 .cam .chips{position:absolute;left:12px;top:12px;display:flex;gap:6px;flex-wrap:wrap}
 .chip{font-size:12.5px;font-weight:600;padding:4px 9px;border-radius:99px;background:rgba(0,0,0,.62);color:#fff;backdrop-filter:blur(6px)}
@@ -146,6 +147,21 @@ select:focus,input:focus,textarea:focus{outline:2px solid var(--acc);outline-off
       <div class="msg" id="actMsg"></div>
     </div>
 
+    <div class="section"><h2>Cameras</h2>
+      <div class="field"><label for="cameraSelect">Preview and agent camera</label><select id="cameraSelect"><option value="wrist">wrist</option></select></div>
+      <form id="phoneForm" class="field">
+        <label for="phoneLabel">Add a phone camera</label>
+        <div class="row"><input id="phoneLabel" type="text" placeholder="e.g. overhead" maxlength="34" required style="flex:1;min-width:120px"><button class="btn sm" type="submit">Create invite</button></div>
+        <span class="hint">Start the real station or the no-hardware stand-in before creating an invite.</span>
+      </form>
+      <div class="msg" id="phoneMsg" role="status"></div>
+      <div class="phone-invite" id="phoneInvite" hidden>
+        <img id="phoneQr" alt="Phone camera invite QR code">
+        <div class="row"><a id="phoneLink" target="_blank" rel="noreferrer">Open invite</a><button class="btn sm" id="copyPhone" type="button">Copy link</button></div>
+        <p class="note">Scan with your phone, allow its camera, then tap Start streaming. Keep this invite private.</p>
+      </div>
+    </div>
+
     <div class="section"><h2>Arm</h2>
       <div class="row">
         <button class="btn sm" data-arm="enable">Enable</button>
@@ -160,7 +176,7 @@ select:focus,input:focus,textarea:focus{outline:2px solid var(--acc);outline-off
   <div class="main">
     <!-- right top: viewer -->
     <section class="pane viewer" aria-label="Viewer">
-      <div class="cam"><img id="cam" alt="Wrist camera" hidden><div class="empty" id="camEmpty">Waiting for the wrist camera…</div><div class="chips" id="chips"></div></div>
+      <div class="cam"><video id="liveCam" autoplay muted playsinline hidden aria-label="Live camera"></video><img id="cam" alt="Camera snapshot" hidden><div class="empty" id="camEmpty">Waiting for the camera…</div><div class="chips" id="chips"></div></div>
       <div class="tele"><h2>Arm state</h2><dl class="kv" id="tele"></dl><h2>Joints (°)</h2><dl class="kv" id="joints"></dl></div>
     </section>
 
@@ -186,6 +202,7 @@ select:focus,input:focus,textarea:focus{outline:2px solid var(--acc);outline-off
   </div>
 </div>
 
+<script src="/loops/livekit-client.js"></script>
 <script>
 const GEMINI_MODELS = {{MODELS}};
 const LOOPS = {
@@ -200,9 +217,9 @@ const LOOPS = {
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
 const saved = JSON.parse(localStorage.getItem("studio") || "{}");
-const ui = {loop: LOOPS[saved.loop] ? saved.loop : "argonomy", target: saved.target || "real", status: null,
+const ui = {loop: LOOPS[saved.loop] ? saved.loop : "argonomy", target: saved.target || "real", camera: saved.camera || "wrist", status: null,
   providers: {}, run: null, source: null, lastRunId: {}, log: [], evalShown: ""};
-const save = () => localStorage.setItem("studio", JSON.stringify({loop: ui.loop, target: ui.target, model: $("model").value,
+const save = () => localStorage.setItem("studio", JSON.stringify({loop: ui.loop, target: ui.target, camera: ui.camera, model: $("model").value,
   provider: $("provider").value, effort: $("effort").value, turns: $("turns").value, secs: $("secs").value}));
 const loop = () => LOOPS[ui.loop];
 const sim = () => loop().kind === "eval" && ui.target === "sim";
@@ -281,6 +298,34 @@ function renderLessons(list) {
 $("adviceForm").onsubmit = async (e) => { e.preventDefault(); const text = $("advice").value.trim(); if (!text) return; $("advice").value = ""; renderLessons(await viewerApi("/api/lessons", {text})); };
 
 /* station and arm */
+$("cameraSelect").onchange = () => {
+  ui.camera = $("cameraSelect").value;
+  const live = showLiveTrack();
+  $("cam").hidden = true;
+  $("camEmpty").hidden = live;
+  $("camEmpty").textContent = `Waiting for ${ui.camera}…`;
+  save();
+};
+$("phoneForm").onsubmit = async (event) => {
+  event.preventDefault();
+  $("phoneInvite").hidden = true;
+  $("phoneMsg").textContent = "Creating phone invite…";
+  try {
+    const label = $("phoneLabel").value.trim().toLowerCase().replace(/[\s-]+/g, "_");
+    const invite = await post("/loops/api/phone-invite", {label, sim: sim()});
+    ui.camera = invite.camera_name;
+    $("phoneLink").href = invite.url;
+    $("phoneQr").src = invite.qr_code_image;
+    $("phoneQr").alt = `QR code for ${ui.camera}`;
+    $("phoneInvite").hidden = false;
+    $("phoneMsg").textContent = `Invite ready for ${ui.camera} on the ${invite.station} station. Start streaming on the phone, then watch for frames here.${invite.station === "stand-in" ? " Select a rua_eval loop and Stand-in to use it in a run." : ""}`;
+    save(); refresh();
+  } catch (error) { $("phoneMsg").textContent = `Could not create invite: ${error.message}`; }
+};
+$("copyPhone").onclick = async () => {
+  try { await navigator.clipboard.writeText($("phoneLink").href); $("phoneMsg").textContent = "Invite link copied. Keep it private."; }
+  catch { $("phoneMsg").textContent = "Copy failed; open the invite link and copy its address."; }
+};
 document.querySelectorAll("[data-act]").forEach((b) => b.onclick = async () => {
   $("actMsg").textContent = "Working…";
   try { const j = await post(`/loops/api/action/${b.dataset.act}`, b.dataset.act === "viewer" ? {which: "all"} : {}); $("actMsg").textContent = (j.output || "done").split("\n").slice(-2).join(" "); }
@@ -298,20 +343,83 @@ document.querySelectorAll("[data-arm]").forEach((b) => b.onclick = async () => {
 
 /* ---------- right top: camera and arm state ---------- */
 let camUrl = null;
-async function cam() {
-  if (sim()) { $("cam").hidden = true; $("camEmpty").hidden = false; $("camEmpty").textContent = "The stand-in arm has no camera."; setTimeout(cam, 1500); return; }
+let liveRoom = null, liveTrack = null, liveStation = null, liveConnecting = false, lastLiveAttempt = 0;
+let renderedFps = 0, frameCount = 0, frameSampleAt = performance.now();
+const liveTracks = new Map();
+if ($("liveCam").requestVideoFrameCallback) {
+  const countFrame = (now) => {
+    if (liveTrack) frameCount++;
+    if (now - frameSampleAt >= 1000) {
+      renderedFps = liveTrack ? Math.round(frameCount * 1000 / (now - frameSampleAt)) : 0;
+      frameCount = 0; frameSampleAt = now;
+    }
+    $("liveCam").requestVideoFrameCallback(countFrame);
+  };
+  $("liveCam").requestVideoFrameCallback(countFrame);
+}
+function showLiveTrack() {
+  const video = $("liveCam"), track = liveTracks.get(ui.camera);
+  if (liveTrack !== track) {
+    if (liveTrack) liveTrack.detach(video);
+    liveTrack = track || null;
+    renderedFps = 0; frameCount = 0; frameSampleAt = performance.now();
+    if (liveTrack) { liveTrack.attach(video); void video.play().catch(() => {}); }
+  }
+  video.hidden = !liveTrack;
+  if (liveTrack) { $("cam").hidden = true; $("camEmpty").hidden = true; }
+  return Boolean(liveTrack);
+}
+async function resetLive() {
+  const previous = liveRoom;
+  if (previous) previous.removeAllListeners();
+  liveRoom = null; liveStation = null;
+  if (liveTrack) liveTrack.detach($("liveCam"));
+  liveTrack = null; liveTracks.clear(); $("liveCam").hidden = true;
+  if (previous) await previous.disconnect().catch(() => {});
+}
+async function ensureLive(station) {
+  if (!station) { if (liveRoom) void resetLive(); return; }
+  if (liveConnecting || (liveRoom && liveStation === station) || Date.now() - lastLiveAttempt < 5000) return;
+  if (!window.LivekitClient) return;
+  liveConnecting = true; lastLiveAttempt = Date.now();
   try {
-    const r = await fetch("/loops/api/camera", {cache: "no-store"}); if (!r.ok) throw 0;
+    await resetLive();
+    const target = station === "stand-in" ? "sim" : "real";
+    const response = await fetch(`/loops/api/livekit-access?target=${target}`, {cache: "no-store"});
+    if (!response.ok) throw new Error("LiveKit access unavailable");
+    const access = await response.json();
+    const room = new LivekitClient.Room({adaptiveStream: false});
+    liveRoom = room; liveStation = station;
+    room.on(LivekitClient.RoomEvent.TrackSubscribed, (track, _publication, participant) => {
+      if (track.kind !== LivekitClient.Track.Kind.Video) return;
+      liveTracks.set(participant.identity, track);
+      showLiveTrack();
+    });
+    room.on(LivekitClient.RoomEvent.TrackUnsubscribed, (track, _publication, participant) => {
+      if (liveTracks.get(participant.identity) !== track) return;
+      liveTracks.delete(participant.identity);
+      showLiveTrack();
+    });
+    room.on(LivekitClient.RoomEvent.Disconnected, () => { void resetLive(); });
+    await room.connect(access.server_url, access.token);
+  } catch { await resetLive(); }
+  finally { liveConnecting = false; }
+}
+async function cam() {
+  if (showLiveTrack()) { setTimeout(cam, 1000); return; }
+  try {
+    const r = await fetch(`/loops/api/camera?name=${encodeURIComponent(ui.camera)}&target=${sim() ? "sim" : "real"}`, {cache: "no-store"}); if (!r.ok) throw 0;
     const url = URL.createObjectURL(await r.blob()), img = $("cam");
+    if (showLiveTrack()) { URL.revokeObjectURL(url); setTimeout(cam, 1000); return; }
     img.onload = () => { if (camUrl && camUrl !== url) URL.revokeObjectURL(camUrl); camUrl = url; img.hidden = false; $("camEmpty").hidden = true; };
     img.src = url; setTimeout(cam, 600);
-  } catch { $("cam").hidden = true; $("camEmpty").hidden = false; $("camEmpty").textContent = "No camera frames: start the station or check the USB cable."; setTimeout(cam, 2000); }
+  } catch { $("cam").hidden = true; $("camEmpty").hidden = false; $("camEmpty").textContent = `No ${ui.camera} frames yet: start the station or check the camera connection.`; setTimeout(cam, 2000); }
 }
 async function refreshState() {
   let s; try { s = await (await fetch(`/loops/api/state?target=${sim() ? "sim" : "real"}`)).json(); } catch { return; }
   const a = s.arm;
   const modeClass = !a ? "bad" : a.mode === "holding" ? "warn" : a.mode === "disabled" ? "ok" : a.fault ? "bad" : "warn";
-  $("chips").innerHTML = `<span class="chip live">${sim() ? "Stand-in arm" : "Wrist camera"}</span>` + (a ? `<span class="chip">${esc(a.mode)}</span>` : `<span class="chip">no arm</span>`);
+  $("chips").innerHTML = `<span class="chip live">${esc(ui.camera)}</span><span class="chip">${liveTrack ? `WebRTC ${renderedFps || "…"} fps` : "JPEG"}</span>` + (a ? `<span class="chip">${esc(a.mode)}</span>` : `<span class="chip">no arm</span>`);
   if (!a) { $("tele").innerHTML = `<dt>Arm</dt><dd>not reachable</dd>`; $("joints").innerHTML = ""; return; }
   const t = a.tool_mm || [];
   const g = a.gripper == null ? null : Math.round(Math.max(0, Math.min(1, a.gripper)) * 100);
@@ -476,8 +584,9 @@ $("composer").onsubmit = async (e) => {
       $("text").value = ""; $("runMsg").textContent = "Sent: the arm stops and the agent replans."; return;
     }
     if (l.kind === "viewer") {
+      if (ui.status?.camera_station === "stand-in") throw new Error("Viewer loops need the real station. Select a rua_eval loop and Stand-in for phone-only testing.");
       const follow = l.follow && ui.lastRunId[ui.loop] && $("follow").checked;
-      const request = {arm: "arm", task: text, cameras: ["wrist"], optionalCameras: [],
+      const request = {arm: "arm", task: text, cameras: [ui.camera], optionalCameras: [],
         settings: {provider: $("provider").value, model: $("model").value, reasoningEffort: $("effort").value || null, inferenceMode: null}};
       if (follow) request.followUpOf = ui.lastRunId[ui.loop];
       if (l.lessons) request.useLessons = $("useLessons").checked;
@@ -486,7 +595,7 @@ $("composer").onsubmit = async (e) => {
     } else {
       if (ui.target === "real" && !confirm("This moves the REAL arm. Is the area clear, with the power plug in reach?")) return;
       await post("/loops/api/run", {agent: ui.loop, task: text, sim: ui.target === "sim", model: $("model").value,
-        max_turns: +$("turns").value, max_seconds: +$("secs").value});
+        camera: ui.camera, max_turns: +$("turns").value, max_seconds: +$("secs").value});
       ui.log = [{text, kind: "you"}]; ui.evalShown = ""; $("text").value = ""; renderLog();
     }
   } catch (err) { $("runMsg").textContent = `Error: ${err.message}`; }
@@ -502,10 +611,17 @@ async function answer(text) { try { await post("/loops/api/run/answer", {text});
 
 /* ---------- polling ---------- */
 async function refresh() {
-  let s; try { s = await (await fetch("/loops/api/status")).json(); } catch { $("status").innerHTML = "<dt>UI</dt><dd>not reachable</dd>"; return; }
+  let s; try { s = await (await fetch(`/loops/api/status?target=${sim() ? "sim" : "real"}`)).json(); } catch { $("status").innerHTML = "<dt>UI</dt><dd>not reachable</dd>"; return; }
   ui.status = s;
+  void ensureLive(s.camera_station);
+  const cameras = Array.isArray(s.cameras) ? s.cameras : [];
+  const names = [...new Set(["wrist", ui.camera, ...cameras.map((c) => c.name)])];
+  const options = names.map((name) => `<option value="${esc(name)}">${esc(name)}${cameras.find((c) => c.name === name)?.available ? " · ready" : ""}</option>`).join("");
+  if ($("cameraSelect").dataset.options !== options) { $("cameraSelect").innerHTML = options; $("cameraSelect").dataset.options = options; }
+  if ($("cameraSelect").value !== ui.camera) $("cameraSelect").value = ui.camera;
+  const cameraReady = cameras.some((c) => c.name === ui.camera && c.available);
   const armDot = (a) => a ? `<span class="dot ${a.mode === "disabled" ? "ok" : "warn"}"></span>${esc(a.mode)}` : `<span class="dot bad"></span>down`;
-  $("status").innerHTML = `<dt>Real arm</dt><dd>${armDot(s.station)}</dd><dt>Camera</dt><dd><span class="dot ${s.camera ? "ok" : "bad"}"></span>${s.camera ? "frames OK" : "no frames"}</dd>
+  $("status").innerHTML = `<dt>Real arm</dt><dd>${armDot(s.station)}</dd><dt>Camera station</dt><dd>${esc(s.camera_station || "down")}</dd><dt>${esc(ui.camera)}</dt><dd><span class="dot ${cameraReady ? "ok" : "bad"}"></span>${cameraReady ? "frames OK" : "no frames"}</dd>
     <dt>Stand-in</dt><dd>${armDot(s.sim)}</dd>` + Object.entries(s.viewers).map(([k, v]) => `<dt>${esc(v.label)}</dt><dd><span class="dot ${v.up ? "ok" : "bad"}"></span>${v.up ? (v.run === "running" ? "running a task" : "ready") : "off"}</dd>`).join("");
   if (loop().kind === "eval") {
     const r = s.run;

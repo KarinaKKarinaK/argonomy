@@ -15,6 +15,7 @@
 # Settings (environment): GEMINI_MODEL (gemini-4-neon), MAX_TURNS (30), MAX_SECONDS (600),
 # START (current: no reset move; or 5 joint angles in radians),
 # WRIST_CAMERA_NAME ("USB HD Camera", looked up at each start) or WRIST_CAMERA (a device number).
+# CAMERA (wrist or a phone_<label> feed) selects the camera for rua_eval runs.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
@@ -106,12 +107,18 @@ cmd_station() {
     device="$(uvx --from "hebbian-rua==$RUA_VERSION" rua camera-devices 2>/dev/null | python3 -c '
 import json, os, sys
 name = os.environ.get("WRIST_CAMERA_NAME", "USB HD Camera")
-print(next((d["device"] for d in json.load(sys.stdin) if d["name"] == name), ""))')"
-    [ -n "$device" ] || { echo "no camera named '${WRIST_CAMERA_NAME:-USB HD Camera}'; is it plugged in? (set WRIST_CAMERA=<device> to override)" >&2; exit 1; }
+try:
+    print(next((d["device"] for d in json.load(sys.stdin) if d["name"] == name), ""))
+except (ValueError, KeyError, TypeError):
+    print("")')"
+    if [ -z "$device" ]; then
+      echo "no wrist camera named '${WRIST_CAMERA_NAME:-USB HD Camera}'; starting with phone cameras only" >&2
+      device=none
+    fi
   fi
   echo "starting the station (wrist camera = device $device), log: $STATE/station.log"
-  (cd "$(viewer_dir stock)" && nohup uvx --from "hebbian-rua==$RUA_VERSION" rua serve \
-     --local-only-no-remote-cameras --camera "wrist=$device" >"$STATE/station.log" 2>&1 &)
+  (cd "$(viewer_dir stock)" && nohup python3 -I "$HERE/station_env.py" uvx --from "hebbian-rua==$RUA_VERSION" rua serve \
+     --no-recording --camera "wrist=$device" >"$STATE/station.log" 2>&1 &)
   wait_for "$STATION_URL/state" 60 station
   echo "station up: $(arm_line)"
 }
@@ -148,8 +155,12 @@ cmd_run() {
   if [ "$(viewer_run_state)" = "running" ]; then
     echo "a viewer agent run is going; stop it first (both would drive the arm)" >&2; exit 1
   fi
-  local camera=wrist
-  if [ "${SIM:-0}" = 1 ]; then camera=none; echo "SIM=1: the no-physics stand-in arm, no cameras, no hardware"; fi
+  local camera="${CAMERA:-wrist}"
+  [[ "$camera" =~ ^[a-z0-9_]{1,40}$ ]] || { echo "invalid camera name: $camera" >&2; exit 2; }
+  if [ "${SIM:-0}" = 1 ]; then
+    [ "$camera" = wrist ] && camera=none
+    echo "SIM=1: the no-physics stand-in arm, camera $camera, no hardware"
+  fi
   echo "agent: $agent  model: ${GEMINI_MODEL:-gemini-4-neon}  start: ${START:-current}  $(arm_line)"
   [ "${SIM:-0}" = 1 ] || echo "In the viewer, leave Manual mode (disable the arm there) so rua_eval can take control."
   cd "$HERE/rua_eval"
@@ -161,10 +172,10 @@ cmd_run() {
 
 cmd_sim() {
   if up "$SIM_URL/state"; then echo "stand-in arm already up on $SIM_URL"; return; fi
-  echo "starting RUA's no-physics stand-in arm (no hardware), log: $STATE/sim-station.log"
-  (cd "$(viewer_dir stock)" && nohup uvx --from "hebbian-rua==$RUA_VERSION" rua serve \
-     --profile so101-sim-only-no-real-arm --no-physics-stand-in --local-only-no-remote-cameras \
-     --no-recording --http-address 127.0.0.1:8892 --media-address 127.0.0.1:8881 \
+  echo "starting RUA's no-physics stand-in arm with LiveKit (no hardware), log: $STATE/sim-station.log"
+  (cd "$(viewer_dir stock)" && nohup python3 -I "$HERE/station_env.py" uvx --from "hebbian-rua==$RUA_VERSION" rua serve \
+     --profile so101-sim-only-no-real-arm --no-physics-stand-in \
+     --no-recording --camera wrist=none --http-address 127.0.0.1:8892 --media-address 127.0.0.1:8881 \
      >"$STATE/sim-station.log" 2>&1 &)
   wait_for "$SIM_URL/state" 60 "stand-in station"
   echo "stand-in arm up on $SIM_URL; run loops against it with SIM=1"

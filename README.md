@@ -28,6 +28,43 @@ This clones RUA v0.1.11 into `rua-checkout/`, applies `rua/argonomy.patch`, and 
 
 A model key (Gemini) goes into the viewer's Settings. Setting up a real arm and cameras is covered by Hebbian's [getting-started guide](https://github.com/Hebbian-Robotics/rua/blob/v0.1.11/docs/getting-started.md).
 
+### LiveKit and phone camera in Loops Studio
+
+Set `LIVEKIT_URL`, `LIVEKIT_API_KEY`, and `LIVEKIT_API_SECRET` in the private
+`loops/.env` file. Use the project's `wss://...livekit.cloud` URL. The real
+station started by `loops/loops.sh station` reads these values and publishes
+its wrist camera to LiveKit. It runs with recording disabled, so FFmpeg is not
+required. Restart a running station after changing credentials.
+
+Open the studio at `http://127.0.0.1:8790/`. Under **Cameras**, enter a label
+such as `overhead` and select **Create invite**. Scan the QR code or copy the
+private invite link to your phone, allow camera access, and tap **Start
+streaming**. The feed appears as `phone_overhead`. Select it under **Preview and
+agent camera** to show its frames and use it in either viewer or `rua_eval`
+agent runs. The studio previews LiveKit video over WebRTC and falls back to JPEG
+snapshots while connecting. The same camera is available in RUA's viewer under **Workspace**.
+If no wrist camera is plugged in, the station can still start for phone video;
+set `WRIST_CAMERA=none` to skip USB camera discovery entirely.
+
+Without the arm, run `loops/loops.sh sim` to start RUA's no-hardware stand-in
+with LiveKit, then open the studio and create the phone invite. The studio
+uses the stand-in for the invite and camera preview while the real station is
+down. For an agent run, choose a `rua_eval` loop and **Stand-in**. A phone invite
+belongs to the station room that issued it, so create a new invite when you
+switch to the real arm.
+
+For a faster phone stream, this repo includes `docs/phone-camera/`, a small
+publisher that targets 30 fps at 640 × 480 by default and sends the camera
+track directly, without a canvas copy. Host that directory over HTTPS. With
+GitHub Pages, select **Deploy from a branch**, `main`, `/docs` in the repo's
+Pages settings; the phone URL is then
+`https://karinakkarinak.github.io/robotics-hackathon-singapore/phone-camera/`.
+Set `HEBBIAN_PHONE_PAGE_URL` to that URL in the private `loops/.env`, restart
+the RUA station or stand-in, and create a new invite. The station generates
+the QR code for the selected page. The phone page shows actual sent fps and
+network round trip time. It uses no microphone. Keep the invite private: its
+URL fragment contains a one-hour LiveKit publishing token.
+
 If `pnpm install` fails with "Failed to switch pnpm", the pinned pnpm did not finish installing itself. Run `node install.js` inside `~/Library/pnpm/.tools/pnpm/12.16.1/node_modules/pnpm` and try again.
 
 ## Tests
