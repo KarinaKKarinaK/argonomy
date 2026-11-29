@@ -10,7 +10,7 @@ RUA's example viewer and agent state their own limits. We quote them and build o
 | Memory between runs | Viewer README: "memory between runs" is "outside the example's scope". "Each new run starts with a fresh model conversation." Open issue #89 asks for it. | The `finish` tool can report lessons. They are kept in `lessons.json` beside the run history and sent to the model in later runs. Each can be switched off. The operator can add advice. | The run store, `TaskMemory`, the system prompt |
 | Steering an active run | Viewer README: "steering an active run with additional instructions" is out of scope. The viewer can only stop a run. | `POST /api/runs/:id/messages`. The arm is stopped, the command the model was about to run is refused, and the message is shown at the top of a fresh observation. | The lease's `stopArm`, the loop's handling of a stale observation |
 | Multi-turn prompting | Viewer README: "Multi-turn user prompting" is out of scope. | `followUpOf` on `POST /api/runs`. The new run is told the earlier task and how it ended. | The run history |
-| No voice | No voice, speech or microphone code in the RUA repo (searched 29 Nov) | Hold to talk in the browser. The text takes the same path as typing. "Stop" takes RUA's own stop path. | The viewer's Stop |
+| No voice | No voice, speech or microphone code in the RUA repo (searched 29 Nov) | Hold to talk in the browser. The text takes the same path as typing. "Stop" takes RUA's own stop path. Or hands-free with Gemini Live, which calls the panel's own actions as tools. | The viewer's Stop, the panel's actions |
 
 How issue #89's open questions are answered here:
 | Question in the issue | Our answer |
@@ -133,7 +133,7 @@ Tasks 1 to 5 run on RUA's no-physics stand-in arm with only a model key.
 | What a new run knows | Nothing. "Each task starts a new run; history is not carried over." | Every lesson that is switched on, sent once at the start |
 | When a run goes wrong | Stop it and start again | Say or type a correction. The arm stops, the stale command is dropped, the run carries on. |
 | Asking for the next thing | Type a full new task from scratch | "Now put it back". The new run is told the last task and how it ended. |
-| How the operator talks to it | A task box, before the run only | A message box and hold to talk, during and after a run |
+| How the operator talks to it | A task box, before the run only | A message box, hold to talk, or a hands-free conversation with Gemini Live, before, during and after a run |
 | What a finished run leaves behind | A log | Up to five lessons, kept in a file you own |
 | Fixing a bad habit | Rewrite the task text by hand each time | Type one line of advice. It stays until you switch it off. |
 | Knowing if memory helps | No way to tell | One switch runs with no lessons. Each run records turns, time, lessons used and messages. |
