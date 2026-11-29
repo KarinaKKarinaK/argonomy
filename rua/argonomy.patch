@@ -256,7 +256,7 @@ index 765829d..034871d 100644
      return {
        kind: "failed",
 diff --git a/examples/typescript/agent/src/tools.ts b/examples/typescript/agent/src/tools.ts
-index b6b796b..92c879f 100644
+index b6b796b..c58a368 100644
 --- a/examples/typescript/agent/src/tools.ts
 +++ b/examples/typescript/agent/src/tools.ts
 @@ -16,7 +16,13 @@ const planStepSchema = z.object({
@@ -346,7 +346,7 @@ index b6b796b..92c879f 100644
      name: FINISH_TOOL,
 -    description: "End the run.",
 +    description:
-+      "End the run. In lessons, give up to five one-line pieces of advice for the next run of a similar task. Say what went wrong and what to do differently, and record what worked with its numbers: positions in mm, heights, directions and the order of moves, so the next run can do it in fewer steps. If the operator corrected you during the run, turn each correction into advice that would have avoided it. Leave lessons out if nothing new was learned.",
++      "End the run. In lessons, give up to five one-line pieces of advice for the next run of a similar task. Say what went wrong and what to do differently, and record what worked with its numbers: positions in mm, heights, directions and the order of moves, so the next run can do it in fewer steps. If the operator corrected you during the run, turn each correction into advice that would have avoided it. Never repeat or reword a lesson you were given at the start of this run. Leave lessons out if nothing new was learned.",
      parametersSchema: jsonSchema(finishInputSchema),
    },
  ];
@@ -538,10 +538,10 @@ index 0000000..86418e2
 +});
 diff --git a/examples/typescript/viewer/server/src/lessons.ts b/examples/typescript/viewer/server/src/lessons.ts
 new file mode 100644
-index 0000000..35d6246
+index 0000000..85ccf54
 --- /dev/null
 +++ b/examples/typescript/viewer/server/src/lessons.ts
-@@ -0,0 +1,125 @@
+@@ -0,0 +1,150 @@
 +// WHY: Lessons outlive a run. They sit in one JSON file beside the run records so an operator can
 +// read and edit them, and each one can be switched off without being deleted.
 +
@@ -555,7 +555,7 @@ index 0000000..35d6246
 +
 +export interface LessonStore {
 +  list(): Promise<Lesson[]>;
-+  // Returns null when the same text is already kept.
++  // Returns null when the same text, or an agent lesson that says nearly the same, is already kept.
 +  add(lesson: Pick<Lesson, "text" | "from" | "by">): Promise<Lesson | null>;
 +  setOn(id: string, on: boolean): Promise<Lesson | null>;
 +  // After a run: count it against every lesson the run was given.
@@ -574,6 +574,26 @@ index 0000000..35d6246
 +  }
 +}
 +
++// WHY: An agent rewords the same lesson after most runs. Compare the words and numbers two
++// lessons share against the shorter one; above this share the new one adds nothing.
++// CONSTRAINT: This is word overlap, not meaning. Two different lessons about the same positions
++// can be taken for one. Operator advice is never dropped this way.
++const SAME_LESSON_OVERLAP = 0.6;
++
++function words(text: string): Set<string> {
++  return new Set(text.toLowerCase().match(/[a-z_]+|\d+(?:\.\d+)?/g) ?? []);
++}
++
++function saysTheSame(first: string, second: string): boolean {
++  const left = words(first);
++  const right = words(second);
++  const smaller = Math.min(left.size, right.size);
++  if (smaller === 0) return false;
++  let shared = 0;
++  for (const word of left) if (right.has(word)) shared += 1;
++  return shared / smaller >= SAME_LESSON_OVERLAP;
++}
++
 +function withLesson(
 +  lessons: Lesson[],
 +  lesson: Pick<Lesson, "text" | "from" | "by">,
@@ -581,6 +601,11 @@ index 0000000..35d6246
 +): Lesson | null {
 +  const text = lesson.text.trim().slice(0, LESSON_TEXT_LIMIT);
 +  if (text === "" || lessons.some((kept) => kept.text === text)) return null;
++  if (
++    lesson.by === "agent" &&
++    lessons.some((kept) => saysTheSame(kept.text, text))
++  )
++    return null;
 +  const added: Lesson = {
 +    ...lesson,
 +    text,
@@ -690,7 +715,7 @@ index 66c22c5..fb75933 100644
  await manager.open();
  
 diff --git a/examples/typescript/viewer/server/src/run-manager.ts b/examples/typescript/viewer/server/src/run-manager.ts
-index a2914b7..2322dbf 100644
+index a2914b7..9380aed 100644
 --- a/examples/typescript/viewer/server/src/run-manager.ts
 +++ b/examples/typescript/viewer/server/src/run-manager.ts
 @@ -7,6 +7,7 @@ import {
@@ -701,15 +726,18 @@ index a2914b7..2322dbf 100644
    type RunAgentOptions,
    runAgent,
    unsupportedInferenceMode,
-@@ -20,6 +21,7 @@ import {
+@@ -20,6 +21,10 @@ import {
    type RunPhase,
  } from "../../shared/run-api.js";
  
 +import { type LessonStore, memoryLessonStore } from "./lessons.js";
++
++const MAXIMUM_LESSONS_GIVEN = 8;
++
  import {
    runLifecycle,
    type TerminalRunOutcome,
-@@ -47,12 +49,15 @@ export interface RunManagerOptions {
+@@ -47,12 +52,15 @@ export interface RunManagerOptions {
    newId: () => string;
  
    openConversation?: RunAgentOptions["openConversation"];
@@ -725,7 +753,7 @@ index a2914b7..2322dbf 100644
  
    finished: Promise<void> | null;
    lifecycle: ActorRefFrom<typeof runLifecycle>;
-@@ -74,11 +79,24 @@ type RunnableRequest = Omit<ParsedRunRequest, "settings"> & {
+@@ -74,11 +82,24 @@ type RunnableRequest = Omit<ParsedRunRequest, "settings"> & {
    settings: ReturnType<typeof resolveSettings>;
  };
  
@@ -751,7 +779,7 @@ index a2914b7..2322dbf 100644
  
    async open(): Promise<void> {
      for (const saved of await this.options.store.loadAll()) {
-@@ -117,6 +135,10 @@ export class RunManager {
+@@ -117,6 +138,10 @@ export class RunManager {
        throw new RunSettingsError(
          `Set a ${provider} API key in viewer Settings.`,
        );
@@ -762,7 +790,7 @@ index a2914b7..2322dbf 100644
      const now = this.options.now();
      const run: Run = {
        id: this.options.newId(),
-@@ -137,7 +159,12 @@ export class RunManager {
+@@ -137,7 +162,12 @@ export class RunManager {
      this.runs.set(run.id, entry);
      this.persist(entry.run);
      const started = entry.run;
@@ -776,7 +804,7 @@ index a2914b7..2322dbf 100644
      return started;
    }
  
-@@ -152,6 +179,28 @@ export class RunManager {
+@@ -152,6 +182,28 @@ export class RunManager {
      return stopping;
    }
  
@@ -805,7 +833,7 @@ index a2914b7..2322dbf 100644
    current(): Run | null {
      return this.activeRun()?.run ?? this.history()[0] ?? null;
    }
-@@ -195,6 +244,7 @@ export class RunManager {
+@@ -195,6 +247,7 @@ export class RunManager {
      const entry: LiveRun = {
        run,
        abort: new AbortController(),
@@ -813,7 +841,7 @@ index a2914b7..2322dbf 100644
        finished: null,
        lifecycle,
        listeners: new Set(),
-@@ -252,11 +302,32 @@ export class RunManager {
+@@ -252,11 +305,42 @@ export class RunManager {
      entry: LiveRun,
      request: RunnableRequest,
      apiKey: string,
@@ -824,9 +852,19 @@ index a2914b7..2322dbf 100644
      let outcome: AgentOutcome;
 +    let givenIds: string[] = [];
      try {
++      // WHY: The lesson list must not grow the prompt without limit. Operator advice goes first,
++      // then the lessons that were in the most completed runs.
 +      const given =
 +        request.useLessons !== false
-+          ? (await this.lessons.list()).filter((lesson) => lesson.on)
++          ? (await this.lessons.list())
++              .filter((lesson) => lesson.on)
++              .sort(
++                (first, second) =>
++                  Number(second.by === "operator") -
++                    Number(first.by === "operator") ||
++                  second.completed - first.completed,
++              )
++              .slice(0, MAXIMUM_LESSONS_GIVEN)
 +          : [];
 +      givenIds = given.map((lesson) => lesson.id);
 +      const lessons = given.map((lesson) => lesson.text);
@@ -846,7 +884,7 @@ index a2914b7..2322dbf 100644
        outcome = await runAgent(
          {
            runId: entry.run.id,
-@@ -280,11 +351,14 @@ export class RunManager {
+@@ -280,11 +364,14 @@ export class RunManager {
            inferenceMode,
            onInterruption: "wait_for_approval",
            record: false,
@@ -861,7 +899,7 @@ index a2914b7..2322dbf 100644
            onEvent: (event) => this.appendLine(entry, event.line),
            ...(this.options.openConversation === undefined
              ? {}
-@@ -298,9 +372,35 @@ export class RunManager {
+@@ -298,9 +385,35 @@ export class RunManager {
          cause: error,
        };
      }
@@ -948,10 +986,10 @@ index d1618fa..b56f2b8 100644
      // WHY: An unknown run must return 404 before the stream commits its headers.
 diff --git a/examples/typescript/viewer/server/tests/lessons.test.ts b/examples/typescript/viewer/server/tests/lessons.test.ts
 new file mode 100644
-index 0000000..23162bf
+index 0000000..2995dbe
 --- /dev/null
 +++ b/examples/typescript/viewer/server/tests/lessons.test.ts
-@@ -0,0 +1,217 @@
+@@ -0,0 +1,248 @@
 +import { mkdtemp, rm } from "node:fs/promises";
 +import { tmpdir } from "node:os";
 +import { join } from "node:path";
@@ -1169,6 +1207,37 @@ index 0000000..23162bf
 +    await rm(directory, { recursive: true });
 +  }
 +});
++
++test("drops an agent lesson that rewords one already kept, and keeps operator advice", async () => {
++  const directory = await mkdtemp(join(tmpdir(), "rua-lessons-test-"));
++  const store = fileLessonStore(join(directory, "near.json"));
++  const first = await store.add({
++    text: "Execute both the raise to [391.4, 0, 276.5] mm and the return to [391.4, 0, 226.5] mm in a single two-step action_sequence.",
++    from: "run-1",
++    by: "agent",
++  });
++  const reworded = await store.add({
++    text: "Run the raise to [391.4, 0, 276.5] mm and the return to [391.4, 0, 226.5] mm as a single two-step action_sequence without previewing.",
++    from: "run-2",
++    by: "agent",
++  });
++  const different = await store.add({
++    text: "The full bottle does not move. Go round it on the left.",
++    from: "run-2",
++    by: "agent",
++  });
++  const advice = await store.add({
++    text: "Run the raise to [391.4, 0, 276.5] mm and the return to [391.4, 0, 226.5] mm as a single two-step action_sequence.",
++    from: "operator",
++    by: "operator",
++  });
++  expect(first).not.toBeNull();
++  expect(reworded).toBeNull();
++  expect(different).not.toBeNull();
++  expect(advice).not.toBeNull();
++  expect(await store.list()).toHaveLength(3);
++  await rm(directory, { recursive: true });
++});
 diff --git a/examples/typescript/viewer/shared/run-api.ts b/examples/typescript/viewer/shared/run-api.ts
 index 5b75774..e304069 100644
 --- a/examples/typescript/viewer/shared/run-api.ts
@@ -1282,7 +1351,7 @@ index ecd4067..ef163e9 100644
 +  };
 +}
 diff --git a/examples/typescript/viewer/src/features/agent/agent-control.tsx b/examples/typescript/viewer/src/features/agent/agent-control.tsx
-index f6ee017..c6f5e0a 100644
+index f6ee017..682c013 100644
 --- a/examples/typescript/viewer/src/features/agent/agent-control.tsx
 +++ b/examples/typescript/viewer/src/features/agent/agent-control.tsx
 @@ -41,6 +41,7 @@ import {
@@ -1322,6 +1391,15 @@ index f6ee017..c6f5e0a 100644
              </p>
              {!settingsLocked && armNeedsEnable && (
                <p id="enable-arm-hint">
+@@ -460,7 +465,7 @@ export function AgentControl({
+               </p>
+             )}
+             <fieldset
+-              className="grid gap-4 border-0 sm:grid-cols-2"
++              className="m-0 grid gap-4 border-0 p-0 sm:grid-cols-2"
+               disabled={settingsLocked}
+             >
+               <legend className="sr-only">Model selection</legend>
 @@ -644,6 +649,13 @@ export function AgentControl({
                </fieldset>
              </details>
@@ -1338,10 +1416,10 @@ index f6ee017..c6f5e0a 100644
        {!settingsLocked &&
 diff --git a/examples/typescript/viewer/src/features/agent/operator-panel.tsx b/examples/typescript/viewer/src/features/agent/operator-panel.tsx
 new file mode 100644
-index 0000000..5d16e36
+index 0000000..37025ed
 --- /dev/null
 +++ b/examples/typescript/viewer/src/features/agent/operator-panel.tsx
-@@ -0,0 +1,520 @@
+@@ -0,0 +1,685 @@
 +// WHY: The operator's side of a run. A message during a run steers it, a message after a run
 +// starts a follow-up that knows the last one, and lessons kept between runs can be switched off.
 +// Each section is a `control-options` block, the same element the viewer uses for Run options.
@@ -1365,7 +1443,12 @@ index 0000000..5d16e36
 +const LESSON_POLL_MILLISECONDS = 3000;
 +const NEW_LESSON_HIGHLIGHT_MILLISECONDS = 8000;
 +const STOP_WORDS = /^(stop|halt|freeze)[.!]*$/i;
-+const RUNS_SHOWN = 6;
++const RUNS_SHOWN = 4;
++const RUNS_ON_TIMELINE = 12;
++const RUNS_CHARTED = 30;
++// The viewer's own chart colours, so the bars match Joint telemetry.
++const WITH_LESSONS_COLOR = "var(--joint-1)";
++const WITHOUT_LESSONS_COLOR = "var(--joint-2)";
 +const UNPROVEN_AFTER_RUNS = 3;
 +const LARGE_TEXT_ZOOM = 1.35;
 +const SPEAK_PREFERENCE = "rua.viewer.operator.speak";
@@ -1449,33 +1532,142 @@ index 0000000..5d16e36
 +  return parts.join(", ");
 +}
 +
-+function averageTurns(runs: Run[]): number | null {
-+  const turns = runs.flatMap((run) =>
-+    run.phase.state === "ended" && run.usage ? [run.usage.turns] : [],
-+  );
-+  if (turns.length === 0) return null;
-+  return turns.reduce((sum, value) => sum + value, 0) / turns.length;
++function average(values: number[]): number | null {
++  if (values.length === 0) return null;
++  return values.reduce((sum, value) => sum + value, 0) / values.length;
 +}
 +
-+function TurnsBar({
++const MEASURES: {
++  label: string;
++  digits: number;
++  of: (run: Run) => number | null;
++}[] = [
++  { label: "Model turns", digits: 1, of: (run) => run.usage?.turns ?? null },
++  { label: "Seconds", digits: 0, of: runSeconds },
++  {
++    label: "Input tokens",
++    digits: 0,
++    of: (run) => run.usage?.input_tokens ?? null,
++  },
++];
++
++function measured(runs: Run[], of: (run: Run) => number | null): number[] {
++  return runs.flatMap((run) => {
++    const value = run.phase.state === "ended" ? of(run) : null;
++    return value === null ? [] : [value];
++  });
++}
++
++function Bar({
 +  label,
-+  turns,
++  value,
 +  longest,
++  digits,
++  filled,
 +}: {
 +  label: string;
-+  turns: number;
++  value: number;
 +  longest: number;
++  digits: number;
++  filled: boolean;
 +}) {
 +  return (
-+    <div className="grid grid-cols-[7rem_minmax(0,1fr)_2.5rem] items-center gap-2 text-xs">
++    <div className="grid grid-cols-[6.5rem_minmax(0,1fr)_3.5rem] items-center gap-2 text-xs">
 +      <span>{label}</span>
 +      <div className="h-2 rounded-full bg-border">
 +        <div
-+          className="h-2 rounded-full bg-primary"
-+          style={{ width: `${Math.max(4, (turns / longest) * 100)}%` }}
++          className="h-2 rounded-full opacity-80"
++          style={{
++            width: `${Math.max(4, (value / longest) * 100)}%`,
++            background: filled ? WITH_LESSONS_COLOR : WITHOUT_LESSONS_COLOR,
++          }}
 +        />
 +      </div>
-+      <span className="text-right tabular-nums">{turns.toFixed(1)}</span>
++      <span className="text-right tabular-nums">
++        {value.toLocaleString(undefined, { maximumFractionDigits: digits })}
++      </span>
++    </div>
++  );
++}
++
++// One column per finished run, oldest first. Height is model turns; the colour says whether it had lessons.
++function TurnsOverRuns({ runs }: { runs: Run[] }) {
++  const tallest = Math.max(...runs.map((run) => run.usage?.turns ?? 0), 1);
++  return (
++    <div className="grid gap-1">
++      <p className="text-xs">Model turns, run by run, oldest first</p>
++      <div
++        className="flex h-12 items-end gap-0.5"
++        role="img"
++        aria-label={`Model turns for the last ${runs.length} finished runs`}
++      >
++        {runs.map((run) => (
++          <div
++            key={run.id}
++            title={`${run.request.task}: ${run.usage?.turns ?? 0} turns, ${whatChanged(run)}`}
++            className="max-w-3 min-w-1 flex-1 rounded-sm opacity-80"
++            style={{
++              height: `${Math.max(8, ((run.usage?.turns ?? 0) / tallest) * 100)}%`,
++              background:
++                (run.memory?.lessonsUsed ?? 0) > 0
++                  ? WITH_LESSONS_COLOR
++                  : WITHOUT_LESSONS_COLOR,
++            }}
++          />
++        ))}
++      </div>
++    </div>
++  );
++}
++
++// A Gantt chart of the session: one row per run on a shared clock, oldest at the top.
++// A bar runs from the run's start to its end; a mark on a bar is an operator message.
++function RunTimeline({ runs }: { runs: Run[] }) {
++  const timed = runs.flatMap((run) =>
++    run.phase.state === "ended" && run.phase.startedAt !== null
++      ? [{ run, start: run.phase.startedAt, end: run.phase.endedAt }]
++      : [],
++  );
++  if (timed.length < 2) return null;
++  const first = Math.min(...timed.map((row) => row.start));
++  const span = Math.max(...timed.map((row) => row.end)) - first || 1;
++  const place = (time: number) => `${((time - first) / span) * 100}%`;
++  return (
++    <div className="grid gap-1">
++      <p className="text-xs">
++        Timeline of the last {timed.length} runs over{" "}
++        {Math.round(span / 60_000)} min. A mark is an operator message.
++      </p>
++      <div
++        className="grid gap-0.5"
++        role="img"
++        aria-label={`Timeline of the last ${timed.length} runs`}
++      >
++        {timed.map(({ run, start, end }) => (
++          <div key={run.id} className="relative h-1.5 rounded-full bg-border">
++            <div
++              className="absolute h-1.5 min-w-1 rounded-full opacity-80"
++              title={`${run.request.task}: ${Math.round((end - start) / 1000)} s, ${whatChanged(run)}`}
++              style={{
++                left: place(start),
++                width: `${((end - start) / span) * 100}%`,
++                background:
++                  (run.memory?.lessonsUsed ?? 0) > 0
++                    ? WITH_LESSONS_COLOR
++                    : WITHOUT_LESSONS_COLOR,
++              }}
++            />
++            {(run.messages ?? []).map((message) => (
++              <div
++                key={message.at}
++                className="absolute -top-0.5 h-2.5 w-0.5 bg-foreground"
++                title={`Operator: ${message.text}`}
++                style={{ left: place(message.at) }}
++              />
++            ))}
++          </div>
++        ))}
++      </div>
 +    </div>
 +  );
 +}
@@ -1502,6 +1694,7 @@ index 0000000..5d16e36
 +  const [lessons, setLessons] = useState<Lesson[]>([]);
 +  const [history, setHistory] = useState<Run[]>([]);
 +  const [fresh, setFresh] = useState<ReadonlySet<string>>(new Set());
++  const [opened, setOpened] = useState<string | null>(null);
 +  const known = useRef<Set<string> | null>(null);
 +  const spokenRun = useRef<string | null>(null);
 +  const [speakAloud, setSpeakAloud] = usePreference(SPEAK_PREFERENCE);
@@ -1635,13 +1828,17 @@ index 0000000..5d16e36
 +    typeof window !== "undefined" &&
 +    ("SpeechRecognition" in window || "webkitSpeechRecognition" in window);
 +  const runState = !run ? "No run yet" : active ? "Run active" : "Run ended";
-+  const withLessons = averageTurns(
-+    history.filter((past) => (past.memory?.lessonsUsed ?? 0) > 0),
-+  );
-+  const withoutLessons = averageTurns(
-+    history.filter((past) => past.memory?.lessonsUsed === 0),
-+  );
-+  const longest = Math.max(withLessons ?? 0, withoutLessons ?? 0, 1);
++  const ranWith = history.filter((past) => (past.memory?.lessonsUsed ?? 0) > 0);
++  const ranWithout = history.filter((past) => past.memory?.lessonsUsed === 0);
++  const comparable =
++    measured(ranWith, MEASURES[0]?.of ?? (() => null)).length > 0 &&
++    measured(ranWithout, MEASURES[0]?.of ?? (() => null)).length > 0;
++  // The history is newest first; the chart reads left to right in time.
++  const charted = history
++    .filter((past) => past.phase.state === "ended" && past.usage)
++    .slice(0, RUNS_CHARTED)
++    .reverse();
++  const lessonsOn = lessons.filter((lesson) => lesson.on).length;
 +
 +  return (
 +    <section
@@ -1722,7 +1919,12 @@ index 0000000..5d16e36
 +      <details className="control-options" open>
 +        <summary>Lessons kept between runs</summary>
 +        <div className="flex items-center justify-between gap-3">
-+          <span id="use-lessons-label">Use lessons in the next run</span>
++          <span id="use-lessons-label">
++            Use lessons in the next run
++            {lessons.length > 0
++              ? ` (${lessonsOn} of ${lessons.length} on)`
++              : ""}
++          </span>
 +          <Switch
 +            size="sm"
 +            aria-labelledby="use-lessons-label"
@@ -1736,11 +1938,11 @@ index 0000000..5d16e36
 +            add your own below.
 +          </p>
 +        ) : (
-+          <ul className="m-0 grid list-none gap-2 p-0">
++          <ul className="m-0 grid max-h-56 list-none gap-2 overflow-y-auto p-0.5">
 +            {lessons.map((lesson) => (
 +              <li
 +                key={lesson.id}
-+                className={`grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3 rounded-lg p-1 transition-shadow ${
++                className={`grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-2 rounded-lg transition-shadow ${
 +                  fresh.has(lesson.id) ? "ring-2 ring-ring/50" : ""
 +                }`}
 +              >
@@ -1758,13 +1960,19 @@ index 0000000..5d16e36
 +                  }
 +                />
 +                <div className="grid min-w-0 gap-0.5">
-+                  <span className="break-words">
-+                    {lesson.text}{" "}
-+                    {fresh.has(lesson.id) && (
-+                      <Badge variant="outline">New</Badge>
-+                    )}
-+                  </span>
-+                  <p className="text-xs">
++                  <button
++                    type="button"
++                    className={`cursor-pointer break-words text-left text-xs ${opened === lesson.id ? "" : "line-clamp-2"}`}
++                    title={lesson.text}
++                    aria-expanded={opened === lesson.id}
++                    onClick={() =>
++                      setOpened(opened === lesson.id ? null : lesson.id)
++                    }
++                  >
++                    {lesson.text}
++                  </button>
++                  <p className="text-xs text-muted-foreground">
++                    {fresh.has(lesson.id) ? "New. " : ""}
 +                    {lesson.by === "agent" ? "Agent" : "Operator"}
 +                    {lesson.uses > 0
 +                      ? `, in ${plural(lesson.uses, "run")}, ${lesson.completed} completed`
@@ -1813,20 +2021,50 @@ index 0000000..5d16e36
 +          <p className="text-xs">No runs yet.</p>
 +        ) : (
 +          <>
-+            {withLessons !== null && withoutLessons !== null ? (
-+              <div className="grid gap-1">
-+                <p className="text-xs">Average model turns per finished run</p>
-+                <TurnsBar
-+                  label="With lessons"
-+                  turns={withLessons}
-+                  longest={longest}
++            {comparable ? (
++              <>
++                <p className="text-xs">
++                  Averages per finished run:{" "}
++                  <span style={{ color: WITH_LESSONS_COLOR }}>
++                    {ranWith.length} with lessons
++                  </span>
++                  ,{" "}
++                  <span style={{ color: WITHOUT_LESSONS_COLOR }}>
++                    {ranWithout.length} without
++                  </span>
++                </p>
++                {MEASURES.map((measure) => {
++                  const withValue = average(measured(ranWith, measure.of));
++                  const withoutValue = average(
++                    measured(ranWithout, measure.of),
++                  );
++                  if (withValue === null || withoutValue === null) return null;
++                  const longest = Math.max(withValue, withoutValue, 1);
++                  return (
++                    <div key={measure.label} className="grid gap-1">
++                      <p className="text-xs">{measure.label}</p>
++                      <Bar
++                        label="With lessons"
++                        value={withValue}
++                        longest={longest}
++                        digits={measure.digits}
++                        filled
++                      />
++                      <Bar
++                        label="Without lessons"
++                        value={withoutValue}
++                        longest={longest}
++                        digits={measure.digits}
++                        filled={false}
++                      />
++                    </div>
++                  );
++                })}
++                <TurnsOverRuns runs={charted} />
++                <RunTimeline
++                  runs={history.slice(0, RUNS_ON_TIMELINE).reverse()}
 +                />
-+                <TurnsBar
-+                  label="Without lessons"
-+                  turns={withoutLessons}
-+                  longest={longest}
-+                />
-+              </div>
++              </>
 +            ) : (
 +              <p className="text-xs">
 +                Run the same task once with lessons and once without to compare
@@ -1837,7 +2075,10 @@ index 0000000..5d16e36
 +              {history.slice(0, RUNS_SHOWN).map((past) => (
 +                <li key={past.id} className="grid gap-0.5">
 +                  <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-2">
-+                    <span className="truncate" title={past.request.task}>
++                    <span
++                      className="truncate text-xs"
++                      title={past.request.task}
++                    >
 +                      {past.request.task}
 +                    </span>
 +                    <span className="text-xs tabular-nums">
@@ -1852,7 +2093,9 @@ index 0000000..5d16e36
 +                        : ""}
 +                    </span>
 +                  </div>
-+                  <p className="text-xs">{whatChanged(past)}</p>
++                  <p className="text-xs text-muted-foreground">
++                    {whatChanged(past)}
++                  </p>
 +                </li>
 +              ))}
 +            </ul>
