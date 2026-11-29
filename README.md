@@ -15,7 +15,7 @@ RUA's example viewer says these are out of its scope: "Multi-turn user prompting
 | Voice | A hold-to-talk button turns speech into text in the browser. It goes down the same path as typing. |
 | Measuring it | One switch runs a task with no lessons. Each run records turns, time, lessons used and messages, and the panel shows the last runs side by side. |
 
-Why this should make runs faster and more accurate with no training, what to measure, and the demo tasks: [docs/ARGONOMY.md](docs/ARGONOMY.md).
+Why this should make runs faster and more accurate with no training, what to measure, and the demo tasks: [docs/WHY.md](docs/WHY.md).
 
 ## Run it
 Needs git, Node 22.22 or newer, pnpm and [uv](https://docs.astral.sh/uv/).
