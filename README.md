@@ -13,6 +13,7 @@ RUA's example viewer says these are out of its scope: "Multi-turn user prompting
 | Steering in flight | A message to an active run stops the arm, discards the command the model was about to run, and shows the model the message. Saying or typing "stop" takes RUA's existing stop path. |
 | Follow-up | A message after a run starts a new run that is told the earlier task and how it ended. |
 | Voice | A hold-to-talk button turns speech into text in the browser. It goes down the same path as typing. |
+| Growing with the user | Each lesson keeps a track record: the runs it was part of and how many completed. Corrections you make mid-run are turned into lessons. It all lives in a plain file you own. |
 | Measuring it | One switch runs a task with no lessons. Each run records turns, time, lessons used and messages, and the panel shows the last runs side by side. |
 
 Why this should make runs faster and more accurate with no training, what to measure, and the demo tasks: [docs/WHY.md](docs/WHY.md).
@@ -33,7 +34,7 @@ If `pnpm install` fails with "Failed to switch pnpm", the pinned pnpm did not fi
 ```sh
 cd rua-checkout && pnpm test:viewer
 ```
-Last run on 29 Nov 2026: 218 passed. That is RUA's own 207 tests plus 11 of ours, in `examples/typescript/agent/tests/operator-memory.test.ts` and `examples/typescript/viewer/server/tests/lessons.test.ts`. They use a scripted model and a scripted station. No key, no arm.
+Last run on 29 Nov 2026: 219 passed. That is RUA's own 207 tests plus 12 of ours, in `examples/typescript/agent/tests/operator-memory.test.ts` and `examples/typescript/viewer/server/tests/lessons.test.ts`. They use a scripted model and a scripted station. No key, no arm.
 
 ## What the patch changes
 All paths are under `examples/typescript/` in RUA.
@@ -43,7 +44,7 @@ All paths are under `examples/typescript/` in RUA.
 | `agent/src/tools.ts` | `finish` takes optional `lessons`. Lessons and the previous run go into the system prompt, sent once. Operator messages go at the top of every observation. New `OperatorChannel`. |
 | `agent/src/loop.ts` | An operator message stops the arm and forces a fresh observation. Stale commands are refused. Lessons are returned when the run ends. |
 | `agent/src/execution.ts`, `run.ts`, `index.ts` | Carry lessons and the operator channel through |
-| `viewer/server/src/lessons.ts` | New. Lessons in memory or in a JSON file. |
+| `viewer/server/src/lessons.ts` | New. Lessons in memory or in a JSON file, each with a track record of runs and completions. |
 | `viewer/server/src/run-manager.ts` | Loads active lessons into a run, stores new ones, `say()` for steering, `followUpOf`, `useLessons`, per-run memory figures |
 | `viewer/server/src/server.ts` | `GET` and `POST /api/lessons`, `POST /api/lessons/:id`, `POST /api/runs/:id/messages` |
 | `viewer/shared/run-api.ts` | Schemas for the above |

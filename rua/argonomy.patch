@@ -256,7 +256,7 @@ index 765829d..034871d 100644
      return {
        kind: "failed",
 diff --git a/examples/typescript/agent/src/tools.ts b/examples/typescript/agent/src/tools.ts
-index b6b796b..6cb3a86 100644
+index b6b796b..92c879f 100644
 --- a/examples/typescript/agent/src/tools.ts
 +++ b/examples/typescript/agent/src/tools.ts
 @@ -16,7 +16,13 @@ const planStepSchema = z.object({
@@ -346,7 +346,7 @@ index b6b796b..6cb3a86 100644
      name: FINISH_TOOL,
 -    description: "End the run.",
 +    description:
-+      "End the run. In lessons, give up to five one-line pieces of advice for the next run of a similar task. Say what went wrong and what to do differently, and record what worked with its numbers: positions in mm, heights, directions and the order of moves, so the next run can do it in fewer steps. Leave lessons out if nothing new was learned.",
++      "End the run. In lessons, give up to five one-line pieces of advice for the next run of a similar task. Say what went wrong and what to do differently, and record what worked with its numbers: positions in mm, heights, directions and the order of moves, so the next run can do it in fewer steps. If the operator corrected you during the run, turn each correction into advice that would have avoided it. Leave lessons out if nothing new was learned.",
      parametersSchema: jsonSchema(finishInputSchema),
    },
  ];
@@ -538,10 +538,10 @@ index 0000000..86418e2
 +});
 diff --git a/examples/typescript/viewer/server/src/lessons.ts b/examples/typescript/viewer/server/src/lessons.ts
 new file mode 100644
-index 0000000..3889fb3
+index 0000000..35d6246
 --- /dev/null
 +++ b/examples/typescript/viewer/server/src/lessons.ts
-@@ -0,0 +1,94 @@
+@@ -0,0 +1,125 @@
 +// WHY: Lessons outlive a run. They sit in one JSON file beside the run records so an operator can
 +// read and edit them, and each one can be switched off without being deleted.
 +
@@ -558,6 +558,20 @@ index 0000000..3889fb3
 +  // Returns null when the same text is already kept.
 +  add(lesson: Pick<Lesson, "text" | "from" | "by">): Promise<Lesson | null>;
 +  setOn(id: string, on: boolean): Promise<Lesson | null>;
++  // After a run: count it against every lesson the run was given.
++  record(ids: readonly string[], completed: boolean): Promise<void>;
++}
++
++function recordUse(
++  lessons: Lesson[],
++  ids: readonly string[],
++  completed: boolean,
++): void {
++  for (const lesson of lessons) {
++    if (!ids.includes(lesson.id)) continue;
++    lesson.uses += 1;
++    if (completed) lesson.completed += 1;
++  }
 +}
 +
 +function withLesson(
@@ -567,7 +581,14 @@ index 0000000..3889fb3
 +): Lesson | null {
 +  const text = lesson.text.trim().slice(0, LESSON_TEXT_LIMIT);
 +  if (text === "" || lessons.some((kept) => kept.text === text)) return null;
-+  const added: Lesson = { ...lesson, text, id: newId(), on: true };
++  const added: Lesson = {
++    ...lesson,
++    text,
++    id: newId(),
++    on: true,
++    uses: 0,
++    completed: 0,
++  };
 +  lessons.push(added);
 +  return added;
 +}
@@ -588,6 +609,9 @@ index 0000000..3889fb3
 +      if (lesson === undefined) return null;
 +      lesson.on = on;
 +      return { ...lesson };
++    },
++    async record(ids, completed) {
++      recordUse(lessons, ids, completed);
 +    },
 +  };
 +}
@@ -634,6 +658,13 @@ index 0000000..3889fb3
 +        await write(lessons);
 +        return lesson;
 +      }),
++    record: (ids, completed) =>
++      serial(async () => {
++        if (ids.length === 0) return;
++        const lessons = await read();
++        recordUse(lessons, ids, completed);
++        await write(lessons);
++      }),
 +  };
 +}
 diff --git a/examples/typescript/viewer/server/src/main.ts b/examples/typescript/viewer/server/src/main.ts
@@ -659,7 +690,7 @@ index 66c22c5..fb75933 100644
  await manager.open();
  
 diff --git a/examples/typescript/viewer/server/src/run-manager.ts b/examples/typescript/viewer/server/src/run-manager.ts
-index a2914b7..a85d81c 100644
+index a2914b7..045290f 100644
 --- a/examples/typescript/viewer/server/src/run-manager.ts
 +++ b/examples/typescript/viewer/server/src/run-manager.ts
 @@ -7,6 +7,7 @@ import {
@@ -778,7 +809,7 @@ index a2914b7..a85d81c 100644
        finished: null,
        lifecycle,
        listeners: new Set(),
-@@ -252,11 +298,31 @@ export class RunManager {
+@@ -252,11 +298,32 @@ export class RunManager {
      entry: LiveRun,
      request: RunnableRequest,
      apiKey: string,
@@ -787,13 +818,14 @@ index a2914b7..a85d81c 100644
      const { provider, model, reasoningEffort, inferenceMode } =
        request.settings;
      let outcome: AgentOutcome;
++    let givenIds: string[] = [];
      try {
-+      const lessons =
++      const given =
 +        request.useLessons !== false
-+          ? (await this.lessons.list())
-+              .filter((lesson) => lesson.on)
-+              .map((lesson) => lesson.text)
++          ? (await this.lessons.list()).filter((lesson) => lesson.on)
 +          : [];
++      givenIds = given.map((lesson) => lesson.id);
++      const lessons = given.map((lesson) => lesson.text);
 +      entry.run = {
 +        ...entry.run,
 +        memory: {
@@ -810,7 +842,7 @@ index a2914b7..a85d81c 100644
        outcome = await runAgent(
          {
            runId: entry.run.id,
-@@ -280,11 +346,14 @@ export class RunManager {
+@@ -280,11 +347,14 @@ export class RunManager {
            inferenceMode,
            onInterruption: "wait_for_approval",
            record: false,
@@ -825,7 +857,17 @@ index a2914b7..a85d81c 100644
            onEvent: (event) => this.appendLine(entry, event.line),
            ...(this.options.openConversation === undefined
              ? {}
-@@ -301,6 +370,25 @@ export class RunManager {
+@@ -298,9 +368,35 @@ export class RunManager {
+         cause: error,
+       };
+     }
++    // WHY: A lesson earns its keep by the runs it was part of. A stopped run says nothing.
++    if (outcome.kind === "completed" || outcome.kind === "incomplete")
++      await this.lessons
++        .record(givenIds, outcome.kind === "completed")
++        .catch((error: unknown) => {
++          console.error("Could not record lesson use:", error);
++        });
      if (outcome.kind !== "failed") {
        entry.run = { ...entry.run, usage: outcome.usage };
        this.appendLine(entry, outcome.result);
@@ -902,10 +944,10 @@ index d1618fa..b56f2b8 100644
      // WHY: An unknown run must return 404 before the stream commits its headers.
 diff --git a/examples/typescript/viewer/server/tests/lessons.test.ts b/examples/typescript/viewer/server/tests/lessons.test.ts
 new file mode 100644
-index 0000000..c7ed3a6
+index 0000000..23162bf
 --- /dev/null
 +++ b/examples/typescript/viewer/server/tests/lessons.test.ts
-@@ -0,0 +1,191 @@
+@@ -0,0 +1,217 @@
 +import { mkdtemp, rm } from "node:fs/promises";
 +import { tmpdir } from "node:os";
 +import { join } from "node:path";
@@ -1033,6 +1075,29 @@ index 0000000..c7ed3a6
 +  expect(withLessons.memory?.lessonsUsed).toBe(1);
 +});
 +
++test("each lesson keeps a track record of the runs it was part of", async () => {
++  const runs = manager();
++  const gaveUp = new ScriptedConversation([{ kind: "refusal", usage: null }]);
++  conversations = [finish(["Go round the full bottle"]), finish(), gaveUp];
++  await runToEnd(runs);
++  expect((await runs.lessons.list())[0]).toMatchObject({
++    uses: 0,
++    completed: 0,
++  });
++
++  await runToEnd(runs);
++  expect((await runs.lessons.list())[0]).toMatchObject({
++    uses: 1,
++    completed: 1,
++  });
++
++  // A run the model gives up on still counts as a use, but not as a completion.
++  await runToEnd(runs, runRequestSchema.parse({ ...request }));
++  const [lesson] = await runs.lessons.list();
++  expect(lesson?.uses).toBe(2);
++  expect(lesson?.completed).toBe(1);
++});
++
 +test("operator advice typed between runs is used like any other lesson", async () => {
 +  const runs = manager();
 +  conversations = [finish()];
@@ -1091,14 +1156,17 @@ index 0000000..c7ed3a6
 +    await before.setOn(kept.id, false);
 +
 +    const after = fileLessonStore(path);
-+    expect(await after.list()).toEqual([{ ...kept, on: false }]);
++    await after.record([kept.id], true);
++    expect(await after.list()).toEqual([
++      { ...kept, on: false, uses: 1, completed: 1 },
++    ]);
 +    expect(await after.setOn("missing", true)).toBeNull();
 +  } finally {
 +    await rm(directory, { recursive: true });
 +  }
 +});
 diff --git a/examples/typescript/viewer/shared/run-api.ts b/examples/typescript/viewer/shared/run-api.ts
-index 5b75774..dd0c28a 100644
+index 5b75774..e457c05 100644
 --- a/examples/typescript/viewer/shared/run-api.ts
 +++ b/examples/typescript/viewer/shared/run-api.ts
 @@ -38,6 +38,10 @@ export const runRequestSchema = z.object({
@@ -1135,7 +1203,7 @@ index 5b75774..dd0c28a 100644
  export const modelProvidersSchema = z.array(
    z.object({
      provider: providerSchema,
-@@ -137,6 +150,23 @@ export type RunEvent = z.infer<typeof runEventSchema>;
+@@ -137,6 +150,26 @@ export type RunEvent = z.infer<typeof runEventSchema>;
  
  export const errorBodySchema = z.object({ detail: z.string() });
  
@@ -1147,6 +1215,9 @@ index 5b75774..dd0c28a 100644
 +  from: z.string().nullable(),
 +  by: z.enum(["agent", "operator"]),
 +  on: z.boolean(),
++  // Track record: runs that had this lesson, and how many of those completed.
++  uses: z.number().default(0),
++  completed: z.number().default(0),
 +});
 +export type Lesson = z.infer<typeof lessonSchema>;
 +export const lessonsSchema = z.array(lessonSchema);
@@ -1261,10 +1332,10 @@ index f6ee017..c6f5e0a 100644
        {!settingsLocked &&
 diff --git a/examples/typescript/viewer/src/features/agent/operator-panel.tsx b/examples/typescript/viewer/src/features/agent/operator-panel.tsx
 new file mode 100644
-index 0000000..bf32e53
+index 0000000..63aec43
 --- /dev/null
 +++ b/examples/typescript/viewer/src/features/agent/operator-panel.tsx
-@@ -0,0 +1,313 @@
+@@ -0,0 +1,321 @@
 +// WHY: The operator's side of a run. A message during a run steers it, a message after a run
 +// starts a follow-up that knows the last one, and lessons kept between runs can be switched off.
 +
@@ -1286,6 +1357,7 @@ index 0000000..bf32e53
 +const LESSON_POLL_MILLISECONDS = 3000;
 +const STOP_WORDS = /^(stop|halt|freeze)[.!]*$/i;
 +const RUNS_SHOWN = 6;
++const UNPROVEN_AFTER_RUNS = 3;
 +
 +interface SpeechResult {
 +  results: ArrayLike<ArrayLike<{ transcript: string }>>;
@@ -1500,7 +1572,14 @@ index 0000000..bf32e53
 +              <span className="min-w-0 break-words text-sm">
 +                {lesson.text}{" "}
 +                <span className="text-xs text-muted-foreground">
-+                  ({lesson.by})
++                  ({lesson.by}
++                  {lesson.uses > 0
++                    ? `, in ${lesson.uses} runs, ${lesson.completed} completed`
++                    : ", not used yet"}
++                  {lesson.uses >= UNPROVEN_AFTER_RUNS && lesson.completed === 0
++                    ? ". Has not helped yet: consider switching it off"
++                    : ""}
++                  )
 +                </span>
 +              </span>
 +            </li>

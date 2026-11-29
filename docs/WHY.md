@@ -23,6 +23,24 @@ How issue #89's open questions are answered here:
 
 We built a working answer to the issue. It is not merged, and someone else has said they want to work on it.
 
+## It grows with the user, not with RUA
+The improvement lives in a plain file the user owns, `lessons.json`. It does not depend on a new RUA release or a new model.
+
+| What makes it improve | How | Status |
+|-----------------------|-----|--------|
+| Every finished run | The agent reports what it learned | Built |
+| Every correction the user makes mid-run | `finish` asks the agent to turn each operator correction into advice that would have avoided it | Built as wording. Depends on the model. |
+| Advice the user types | Kept word for word | Built |
+| A track record per lesson | Each lesson counts the runs it was part of and how many completed. The panel shows it and flags a lesson that has not helped after three runs. | Built, tested |
+| The user stays in charge | Nothing is switched off automatically. The user decides. | By design |
+
+Why this is the user's and not RUA's:
+- The file is readable, editable and portable. Copy it to another machine and the robot knows the same things.
+- It works with any model the viewer supports, since lessons are plain text.
+- It survives RUA upgrades, because it sits beside the run history, not inside the SDK.
+
+Not built yet: a separate lesson file per user or per task, and a step that merges overlapping lessons into fewer.
+
 ## Faster and more accurate with no training
 Everything here follows from memory, steering and follow-up. No model is trained or fine-tuned.
 
