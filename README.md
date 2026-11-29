@@ -59,16 +59,16 @@ Why this should make runs faster and more accurate with no training, and what to
 Everything sits inside RUA's example viewer and agent loop. Nothing new runs beside it.
 
 ```mermaid
-flowchart LR
-    OP([Operator<br/>voice or text]) --> PANEL[Operator panel<br/>in RUA's viewer]
-    PANEL -->|message to a run| RM[Run manager]
-    PANEL <-->|read, add, switch| LS[(lessons.json)]
-    RM --> LOOP[Agent loop]
-    LS -->|lessons that are on,<br/>sent once per run| LOOP
-    LOOP <-->|turns| GEM[Gemini 4]
-    LOOP -->|robot tools| ST[RUA station]
-    ST --> ARM[SO-101 arm]
-    LOOP -->|finish reports lessons| LS
+flowchart TB
+    OP(["Operator: voice or text"]) --> PANEL["Operator panel in RUA's viewer"]
+    PANEL -->|"message to a run"| RM["Run manager"]
+    PANEL <-->|"read, add, switch"| LS[("lessons.json")]
+    RM --> LOOP["Agent loop"]
+    LS -->|"lessons that are on, sent once"| LOOP
+    LOOP <-->|"turns"| GEM["Gemini 4"]
+    LOOP -->|"robot tools"| ST["RUA station"]
+    ST --> ARM["SO-101 arm"]
+    LOOP -->|"finish reports lessons"| LS
 ```
 
 ### Steering a run that is already moving
@@ -93,14 +93,13 @@ sequenceDiagram
 
 ### How a lesson is made and used
 ```mermaid
-flowchart TD
-    A[Run ends: finish] -->|up to five lessons| B[(lessons.json)]
-    C[Operator types advice] --> B
-    D[Operator corrects mid-run] -->|agent turns it into advice| A
-    B -->|switched on| E[Next run: system prompt]
-    E --> F[Run ends]
-    F -->|counts as a use,<br/>and a completion if it finished| B
-    B -->|three uses, none completed| G[Flagged in the panel]
+flowchart TB
+    FIN["Run ends with finish"] -->|"up to five lessons"| FILE[("lessons.json")]
+    ADV["Operator types one line of advice"] --> FILE
+    COR["Operator corrects the run in flight"] -->|"turned into advice"| FIN
+    FILE -->|"lessons that are switched on"| NEXT["Next run starts with them"]
+    NEXT -->|"each use and each completion is counted"| FILE
+    FILE -->|"three uses and no completion"| FLAG["Flagged in the panel"]
 ```
 
 ## Constraints and how we worked around them
