@@ -1436,10 +1436,10 @@ index f6ee017..682c013 100644
        {!settingsLocked &&
 diff --git a/examples/typescript/viewer/src/features/agent/operator-panel.tsx b/examples/typescript/viewer/src/features/agent/operator-panel.tsx
 new file mode 100644
-index 0000000..06a7248
+index 0000000..8929060
 --- /dev/null
 +++ b/examples/typescript/viewer/src/features/agent/operator-panel.tsx
-@@ -0,0 +1,720 @@
+@@ -0,0 +1,793 @@
 +// WHY: The operator's side of a run. A message during a run steers it, a message after a run
 +// starts a follow-up that knows the last one, and lessons kept between runs can be switched off.
 +// Each section is a `control-options` block, the same element the viewer uses for Run options.
@@ -1463,7 +1463,7 @@ index 0000000..06a7248
 +const LESSON_POLL_MILLISECONDS = 3000;
 +const NEW_LESSON_HIGHLIGHT_MILLISECONDS = 8000;
 +const STOP_WORDS = /^(stop|halt|freeze)[.!]*$/i;
-+const RUNS_SHOWN = 6;
++const RUNS_SHOWN = 8;
 +const RUNS_ON_TIMELINE = 12;
 +const RUNS_CHARTED = 30;
 +// The viewer's own chart colours, so the bars match Joint telemetry.
@@ -1615,9 +1615,11 @@ index 0000000..06a7248
 +  const tallest = Math.max(...runs.map((run) => run.usage?.turns ?? 0), 1);
 +  return (
 +    <div className="grid gap-1">
-+      <p className="text-xs">Model turns, run by run, oldest first</p>
++      <p className="text-xs">
++        Model turns in each run, oldest first. Fewer is better.
++      </p>
 +      <div
-+        className="flex h-12 items-end gap-0.5"
++        className="flex h-20 items-end gap-0.5"
 +        role="img"
 +        aria-label={`Model turns for the last ${runs.length} finished runs`}
 +      >
@@ -1625,15 +1627,22 @@ index 0000000..06a7248
 +          <div
 +            key={run.id}
 +            title={`${run.request.task}: ${run.usage?.turns ?? 0} turns, ${whatChanged(run)}`}
-+            className="max-w-3 min-w-1 flex-1 rounded-sm opacity-80"
-+            style={{
-+              height: `${Math.max(8, ((run.usage?.turns ?? 0) / tallest) * 100)}%`,
-+              background:
-+                (run.memory?.lessonsUsed ?? 0) > 0
-+                  ? WITH_LESSONS_COLOR
-+                  : WITHOUT_LESSONS_COLOR,
-+            }}
-+          />
++            className="grid h-full min-w-1 flex-1 content-end justify-items-center gap-0.5"
++          >
++            <span className="text-[10px] leading-none tabular-nums">
++              {run.usage?.turns ?? 0}
++            </span>
++            <div
++              className="w-full rounded-sm opacity-80"
++              style={{
++                height: `${Math.max(6, ((run.usage?.turns ?? 0) / tallest) * 56)}px`,
++                background:
++                  (run.memory?.lessonsUsed ?? 0) > 0
++                    ? WITH_LESSONS_COLOR
++                    : WITHOUT_LESSONS_COLOR,
++              }}
++            />
++          </div>
 +        ))}
 +      </div>
 +    </div>
@@ -1655,8 +1664,8 @@ index 0000000..06a7248
 +  return (
 +    <div className="grid gap-1">
 +      <p className="text-xs">
-+        Timeline of the last {timed.length} runs over{" "}
-+        {Math.round(span / 60_000)} min. A mark is an operator message.
++        When each of the last {timed.length} runs ran, over{" "}
++        {Math.round(span / 60_000)} min. A dark mark is an operator message.
 +      </p>
 +      <div
 +        className="grid gap-0.5"
@@ -1664,27 +1673,38 @@ index 0000000..06a7248
 +        aria-label={`Timeline of the last ${timed.length} runs`}
 +      >
 +        {timed.map(({ run, start, end }) => (
-+          <div key={run.id} className="relative h-1.5 rounded-full bg-border">
-+            <div
-+              className="absolute h-1.5 min-w-1 rounded-full opacity-80"
-+              title={`${run.request.task}: ${Math.round((end - start) / 1000)} s, ${whatChanged(run)}`}
-+              style={{
-+                left: place(start),
-+                width: `${((end - start) / span) * 100}%`,
-+                background:
-+                  (run.memory?.lessonsUsed ?? 0) > 0
-+                    ? WITH_LESSONS_COLOR
-+                    : WITHOUT_LESSONS_COLOR,
-+              }}
-+            />
-+            {(run.messages ?? []).map((message) => (
++          <div
++            key={run.id}
++            className="grid grid-cols-[minmax(0,9rem)_minmax(0,1fr)_3rem] items-center gap-2 text-xs"
++          >
++            <span className="truncate" title={run.request.task}>
++              {run.request.task}
++            </span>
++            <div className="relative h-2 rounded-full bg-border">
 +              <div
-+                key={message.at}
-+                className="absolute -top-0.5 h-2.5 w-0.5 bg-foreground"
-+                title={`Operator: ${message.text}`}
-+                style={{ left: place(message.at) }}
++                className="absolute h-2 min-w-1 rounded-full opacity-80"
++                title={`${Math.round((end - start) / 1000)} s, ${whatChanged(run)}`}
++                style={{
++                  left: place(start),
++                  width: `${((end - start) / span) * 100}%`,
++                  background:
++                    (run.memory?.lessonsUsed ?? 0) > 0
++                      ? WITH_LESSONS_COLOR
++                      : WITHOUT_LESSONS_COLOR,
++                }}
 +              />
-+            ))}
++              {(run.messages ?? []).map((message) => (
++                <div
++                  key={message.at}
++                  className="absolute -top-0.5 h-3 w-0.5 bg-foreground"
++                  title={`Operator: ${message.text}`}
++                  style={{ left: place(message.at) }}
++                />
++              ))}
++            </div>
++            <span className="text-right tabular-nums">
++              {Math.round((end - start) / 1000)} s
++            </span>
 +          </div>
 +        ))}
 +      </div>
@@ -1732,6 +1752,18 @@ index 0000000..06a7248
 +    .slice(0, RUNS_CHARTED)
 +    .reverse();
 +
++  // The headline a person can act on: how much lessons changed each measure.
++  const takeaway = MEASURES.flatMap((measure) => {
++    const withValue = average(measured(ranWith, measure.of));
++    const withoutValue = average(measured(ranWithout, measure.of));
++    if (withValue === null || withoutValue === null || withoutValue === 0)
++      return [];
++    const change = Math.round((1 - withValue / withoutValue) * 100);
++    return [
++      `${Math.abs(change)}% ${change >= 0 ? "fewer" : "more"} ${measure.label.toLowerCase()}`,
++    ];
++  }).join(", ");
++
 +  return (
 +    <details className="telemetry-panel" open>
 +      <summary>
@@ -1754,7 +1786,10 @@ index 0000000..06a7248
 +      {comparable ? (
 +        <div className="joint-charts">
 +          <div className="joint-chart grid content-start gap-3">
-+            <p className="text-xs">Averages per finished run</p>
++            <p className="text-xs">
++              Averages per finished run.{" "}
++              {takeaway ? `With lessons: ${takeaway}.` : ""}
++            </p>
 +            {MEASURES.map((measure) => {
 +              const withValue = average(measured(ranWith, measure.of));
 +              const withoutValue = average(measured(ranWithout, measure.of));
@@ -1785,36 +1820,74 @@ index 0000000..06a7248
 +            <TurnsOverRuns runs={charted} />
 +            <RunTimeline runs={history.slice(0, RUNS_ON_TIMELINE).reverse()} />
 +          </div>
-+          <div className="joint-chart grid content-start gap-2">
-+            <p className="text-xs">Latest runs</p>
-+            <ul className="m-0 grid list-none gap-2 p-0">
-+              {history.slice(0, RUNS_SHOWN).map((past) => (
-+                <li key={past.id} className="grid gap-0.5">
-+                  <div className="grid grid-cols-[minmax(0,1fr)_auto] items-baseline gap-2">
-+                    <span
-+                      className="truncate text-xs"
++          <div
++            className="joint-chart grid content-start gap-2"
++            style={{ gridColumn: "1 / -1" }}
++          >
++            <p className="text-xs">
++              Latest runs, newest first. What each one was given, and what it
++              cost.
++            </p>
++            <table className="w-full border-collapse text-left text-xs">
++              <thead>
++                <tr className="text-muted-foreground">
++                  <th className="py-1 pr-3 font-normal">Task</th>
++                  <th className="py-1 pr-3 font-normal">Ended</th>
++                  <th className="py-1 pr-3 font-normal">Lessons used</th>
++                  <th className="py-1 pr-3 font-normal">Corrections</th>
++                  <th className="py-1 pr-3 font-normal">Lessons written</th>
++                  <th className="py-1 pr-3 text-right font-normal">Turns</th>
++                  <th className="py-1 pr-3 text-right font-normal">Seconds</th>
++                  <th className="py-1 text-right font-normal">Input tokens</th>
++                </tr>
++              </thead>
++              <tbody>
++                {history.slice(0, RUNS_SHOWN).map((past) => (
++                  <tr key={past.id} className="border-t border-border">
++                    <td
++                      className="max-w-0 w-2/5 truncate py-1 pr-3"
 +                      title={past.request.task}
 +                    >
++                      {past.request.followUpOf !== undefined
++                        ? "Follow-up: "
++                        : ""}
 +                      {past.request.task}
-+                    </span>
-+                    <span className="text-xs tabular-nums">
++                    </td>
++                    <td className="py-1 pr-3">
 +                      {past.phase.state === "ended"
 +                        ? past.phase.outcome.kind
 +                        : past.phase.state}
-+                      {past.usage
-+                        ? `, ${plural(past.usage.turns, "turn")}`
-+                        : ""}
-+                      {runSeconds(past) !== null
-+                        ? `, ${runSeconds(past)} s`
-+                        : ""}
-+                    </span>
-+                  </div>
-+                  <p className="text-xs text-muted-foreground">
-+                    {whatChanged(past)}
-+                  </p>
-+                </li>
-+              ))}
-+            </ul>
++                    </td>
++                    <td
++                      className="py-1 pr-3 tabular-nums"
++                      style={{
++                        color:
++                          (past.memory?.lessonsUsed ?? 0) > 0
++                            ? WITH_LESSONS_COLOR
++                            : WITHOUT_LESSONS_COLOR,
++                      }}
++                    >
++                      {past.memory?.lessonsUsed ?? 0}
++                    </td>
++                    <td className="py-1 pr-3 tabular-nums">
++                      {past.memory?.operatorMessages ?? 0}
++                    </td>
++                    <td className="py-1 pr-3 tabular-nums">
++                      {past.memory?.lessonsWritten ?? 0}
++                    </td>
++                    <td className="py-1 pr-3 text-right tabular-nums">
++                      {past.usage?.turns ?? ""}
++                    </td>
++                    <td className="py-1 pr-3 text-right tabular-nums">
++                      {runSeconds(past) ?? ""}
++                    </td>
++                    <td className="py-1 text-right tabular-nums">
++                      {past.usage?.input_tokens.toLocaleString() ?? ""}
++                    </td>
++                  </tr>
++                ))}
++              </tbody>
++            </table>
 +          </div>
 +        </div>
 +      ) : (

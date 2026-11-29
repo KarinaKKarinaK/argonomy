@@ -28,7 +28,7 @@
 <td align="center" valign="top"><img src="docs/img/before-panel.jpg" alt="RUA's task panel as shipped: a task box and the line Each task starts a new run; history is not carried over" height="560"></td>
 <td align="center" valign="top"><img src="docs/img/after-panel.png" alt="The task panel with Argonomy: blocks for talking to the robot and for lessons kept between runs, each with its own switch" height="560"></td>
 </tr>
-<tr><td colspan="2" align="center"><img src="docs/img/after-runs.png" alt="The Runs compared panel: turns, seconds and input tokens with and without lessons, turns run by run, and a timeline of runs" width="100%"></td></tr>
+<tr><td colspan="2" align="center"><img src="docs/img/after-runs.png" alt="The Runs compared panel: a one-line takeaway, turns, seconds and input tokens with and without lessons, turns in each run, a labelled timeline, and a table of the latest runs" width="100%"></td></tr>
 </table>
 
 RUA's example viewer states its own limits: "Multi-turn user prompting, steering an active run with additional instructions, and memory between runs are outside the example's scope." Argonomy adds all three to RUA's viewer and agent loop, as one patch. Built at the Hebbian x Gemini Robotics and Physical AI Hackathon, Singapore, 29 November 2026.
@@ -145,7 +145,7 @@ sequenceDiagram
 | `POST /api/runs` with `useLessons: false` | Runs with no lessons, for comparison |
 
 ### Files the patch touches
-All paths are under `examples/typescript/` in RUA. 21 files, 1,751 lines added, 26 removed, no new dependencies.
+All paths are under `examples/typescript/` in RUA. 21 files, 1,824 lines added, 26 removed, no new dependencies.
 
 | File | Change |
 |------|--------|
