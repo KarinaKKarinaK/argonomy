@@ -228,3 +228,68 @@ def test_the_guard_watches_the_phone_exo_view_first(monkeypatch: pytest.MonkeyPa
     assert guard_from_environment(["left_wrist", "right_wrist", "phone_exo"], "m", True).camera == "phone_exo"
     assert guard_from_environment(["wrist", "front"], "m", True).camera == "front"
     assert guard_from_environment(["wrist"], "m", False) is None
+
+
+def test_extra_cameras_join_results_that_carry_images(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def move(self: RobotTools, calls: list[RobotToolCall], *arguments: object, **options: object) -> list[RobotToolResult]:
+        del self, arguments, options
+        return [
+            RobotToolResult(calls[0], "{}", is_error=False, data={}, cameras={"right_wrist": b"r"}),
+            RobotToolResult(calls[1], "{}", is_error=False, data={}),
+        ]
+
+    class Fake:
+        name = "left_wrist"
+
+        def latest(self) -> bytes:
+            return b"l"
+
+    monkeypatch.setattr(RobotTools, "execute", move)
+    robot = tools(external=[cast(Any, Fake())])
+    calls = [RobotToolCall("o", "observe", {}), RobotToolCall("g", "get_state", {})]
+    with_images, without = asyncio.run(robot.execute(calls))
+    assert with_images.cameras == {"right_wrist": b"r", "left_wrist": b"l"} and without.cameras == {}
+    assert "left_wrist" in robot.shared_space_notes()
+
+
+def test_extra_cameras_come_from_the_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    from rua_eval import external_cameras
+
+    monkeypatch.setenv("EXTRA_CAMERAS", "left_wrist=USB Camera; front=/dev/video2")
+    cameras = external_cameras.from_environment(skip=["front"])
+    assert [(c.name, c.device) for c in cameras] == [("left_wrist", "USB Camera")]
+    assert "avfoundation" in cameras[0].command() and "-atomic_writing" in cameras[0].command()
+    assert external_cameras.from_environment(skip=["front"])[0] is cameras[0]  # one ffmpeg per process
+    with pytest.raises(ValueError):
+        external_cameras.parse("left_wrist")
+
+
+def test_a_camera_refusal_is_retried_until_frames_return(monkeypatch: pytest.MonkeyPatch) -> None:
+    attempts: list[int] = []
+
+    async def move(self: RobotTools, calls: list[RobotToolCall], *arguments: object, **options: object) -> list[RobotToolResult]:
+        del self, arguments, options
+        attempts.append(len(calls))
+        if len(attempts) < 3:
+            text = "Tool call failed; its outcome may be unknown: HTTP 409: Required camera right_wrist is unavailable."
+            return [RobotToolResult(c, text, is_error=True, data=text) for c in calls]
+        return [RobotToolResult(c, "{}", is_error=False, data={}) for c in calls]
+
+    monkeypatch.setattr(RobotTools, "execute", move)
+    robot = tools()
+    [result] = asyncio.run(robot.execute([RobotToolCall("m", "action_sequence", {"steps": []})]))
+    assert not result.is_error and attempts == [1, 1, 1] and robot.clock() == 2.0
+
+
+def test_the_model_is_nudged_after_calls_without_motion(monkeypatch: pytest.MonkeyPatch) -> None:
+    async def answer(self: RobotTools, calls: list[RobotToolCall], *arguments: object, **options: object) -> list[RobotToolResult]:
+        del self, arguments, options
+        return [RobotToolResult(c, "{}", is_error=False, data={}) for c in calls]
+
+    monkeypatch.setattr(RobotTools, "execute", answer)
+    robot = tools()
+    look = [RobotToolCall("o", "observe", {})]
+    assert "NOTE" not in asyncio.run(robot.execute(look))[0].text
+    assert "without moving" in asyncio.run(robot.execute(look))[0].text
+    asyncio.run(robot.execute([RobotToolCall("m", "action_sequence", {"steps": []})]))
+    assert "NOTE" not in asyncio.run(robot.execute(look))[0].text

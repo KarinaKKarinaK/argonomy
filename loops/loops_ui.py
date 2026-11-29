@@ -22,6 +22,7 @@ import http.client
 import json
 import os
 import re
+import signal
 import subprocess
 import threading
 import time
@@ -71,6 +72,11 @@ asyncio.run(main(sys.argv[1], sys.argv[2]))
 HOP = {"connection", "keep-alive", "proxy-authenticate", "proxy-authorization", "te", "trailers",
        "transfer-encoding", "upgrade", "content-length", "host"}
 AGENTS = ["amp", "harness", "embo", "react", "noop"]
+# The harness and AMP loops in a Claude Code or Codex session (loops.sh run claude-harness ...): the
+# CLI's own login and model, chosen with CLI_MODEL; "default" leaves the CLI's default.
+CLI_LOOPS = ["claude-harness", "codex-harness", "claude-amp", "codex-amp"]
+AGENTS += CLI_LOOPS
+CLI_MODEL = re.compile(r"[A-Za-z0-9._:-]{1,80}")
 ROLES = ["", "collaborator", "coworker", "supervisor"]  # a person in the workspace (rua_eval/shared_space.py)
 MODELS = ["gemini-4-neon", "gemini-4-hydrogen", "gemini-4-carbon", "gemini-4-argon"]
 CAMERA_NAME = re.compile(r"[a-z0-9_]{1,40}")
@@ -108,8 +114,45 @@ def arm(url: str) -> dict | None:
     return {"name": a.get("arm"), "mode": a.get("mode"), "tool_z_mm": None if z is None else round(z * 1000, 1)}
 
 
+RUN_FILE = STATE / "run.json"  # written by `loops.sh run`, however it was started
+RUN_LOG = STATE / "run.log"
+
+
+def external_run() -> dict | None:
+    """The latest `loops.sh run` (run.json), with "active" telling whether its process still runs."""
+    try:
+        info = json.loads(RUN_FILE.read_text())
+        pid = int(info["pid"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    command = subprocess.run(["ps", "-o", "command=", "-p", str(pid)], capture_output=True, text=True).stdout
+    info["active"] = "rua_eval" in command  # the pid is uv's once loops.sh execs it; guards pid reuse
+    return info
+
+
+def run_label(info: dict) -> str:
+    where = "the stand-in arm" if info.get("sim") else "the REAL arm"
+    role = f", person as {info['human_role']}" if info.get("human_role") else ""
+    return f"{info.get('loop', '?')} ({info.get('model', '?')}) on {where}{role}: {info.get('task', '')}"
+
+
+def prompt_in(tail: str) -> str | None:
+    last = tail.rstrip("\n").rsplit("\n", 1)[-1] if tail else ""
+    if last.rstrip().endswith("[y/n]"):
+        return "yn"
+    if "Note (optional)" in last:
+        return "note"
+    if "press Enter" in last:
+        return "enter"
+    return None
+
+
 class Run:
-    """One rua_eval run through `loops.sh run`, its output and its stdin."""
+    """One rua_eval run through `loops.sh run`, its output and its stdin.
+
+    A run started elsewhere (a terminal, an agent) is shown from run.json and run.log; it can be
+    stopped, and answered when it was started with LOOPS_RUN_INPUT (a FIFO on its stdin).
+    """
 
     def __init__(self) -> None:
         self.lock = threading.Lock()
@@ -117,6 +160,7 @@ class Run:
         self.output = ""
         self.label = ""
         self.started = 0.0
+        self.config: dict | None = None
 
     def active(self) -> bool:
         return self.process is not None and self.process.poll() is None
@@ -130,16 +174,23 @@ class Run:
                 raise ValueError("invalid camera name")
             if any(not PHONE_LABEL.fullmatch(p) for p in phones or []):
                 raise ValueError("invalid phone label")
+            if agent in CLI_LOOPS and not CLI_MODEL.fullmatch(model):
+                raise ValueError("invalid model name")
             # CAMERA narrows the run to one camera; empty means every camera in CAMERAS (+ PHONES).
             env = {**os.environ, "PYTHONUNBUFFERED": "1", "GEMINI_MODEL": model, "CAMERA": camera,
                    "MAX_TURNS": str(max_turns), "MAX_SECONDS": str(max_seconds), "SIM": "1" if sim else "0",
                    "HUMAN_ROLE": human_role}
             if phones:  # the phones streaming when the run starts (else PHONES from the environment)
                 env["PHONES"] = ",".join(phones)
+            if agent in CLI_LOOPS:  # the CLI's model, not a Gemini one
+                env.pop("GEMINI_MODEL", None)
+                env["CLI_MODEL"] = "" if model == "default" else model
             self.output = ""
             self.label = (f"{agent} on {'the stand-in arm' if sim else 'the REAL arm'}"
                           + (f", person as {human_role}" if human_role else "") + f": {task}")
             self.started = time.time()
+            self.config = {"loop": agent, "task": task, "model": model, "sim": sim, "human_role": human_role,
+                           "max_turns": max_turns, "max_seconds": max_seconds, "camera": camera}
             self.process = subprocess.Popen(
                 [LOOPS, "run", agent, task], cwd=HERE, env=env, stdin=subprocess.PIPE,
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT, bufsize=0)
@@ -155,6 +206,19 @@ class Run:
             self.output += f"\n[run ended, exit code {process.returncode}]\n"
 
     def answer(self, text: str) -> None:
+        info = self._external()
+        if info is not None and info["active"]:
+            if not info.get("input"):
+                raise RuntimeError("this run was started in a terminal: answer it there")
+            try:  # non-blocking: a FIFO with no reader would hang the request
+                fd = os.open(info["input"], os.O_WRONLY | os.O_NONBLOCK)
+            except OSError as error:
+                raise RuntimeError(f"cannot reach the run's input: {error}") from error
+            try:
+                os.write(fd, (text + "\n").encode())
+            finally:
+                os.close(fd)
+            return
         with self.lock:
             if not self.active() or self.process.stdin is None:
                 raise RuntimeError("no run is waiting for input")
@@ -163,23 +227,49 @@ class Run:
             self.output += text + "\n"
 
     def stop(self) -> None:
+        info = self._external()
+        if info is not None and info["active"]:
+            pid = int(info["pid"])
+            subprocess.run(["pkill", "-TERM", "-P", str(pid)], capture_output=True)  # uv's python
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except ProcessLookupError:
+                pass
+            return
         with self.lock:
             if self.active():
                 self.process.terminate()
 
+    def _external(self) -> dict | None:
+        """The run.json run when this studio is not running one itself and it is newer than ours."""
+        if self.active():
+            return None
+        info = external_run()
+        if info is None or (self.started and info.get("started", 0) <= self.started + 1):
+            return None  # nothing, or the run this studio started (it wrote run.json too)
+        return info
+
     def view(self) -> dict:
+        info = self._external()
+        if info is not None:
+            try:
+                tail = RUN_LOG.read_text(errors="replace")[-20000:]
+            except OSError:
+                tail = ""
+            active = info["active"]
+            if not active and "[run ended" not in tail:
+                tail += "\n[run ended]\n"
+            config = {k: info.get(k) for k in ("loop", "agent", "task", "model", "sim", "arms", "cameras",
+                                               "extra_cameras", "human_role", "max_turns", "max_seconds")}
+            return {"active": active, "label": run_label(info), "output": tail,
+                    "prompt": prompt_in(tail) if active else None, "external": True,
+                    "can_answer": bool(info.get("input")), "config": config, "started": info.get("started"),
+                    "seconds": round(time.time() - info.get("started", time.time()))}
         with self.lock:
             tail = self.output[-20000:]
-            last = tail.rstrip("\n").rsplit("\n", 1)[-1] if tail else ""
-            prompt = None
-            if self.active():
-                if last.rstrip().endswith("[y/n]"):
-                    prompt = "yn"
-                elif "Note (optional)" in last:
-                    prompt = "note"
-                elif "press Enter" in last:
-                    prompt = "enter"
-            return {"active": self.active(), "label": self.label, "output": tail, "prompt": prompt,
+            return {"active": self.active(), "label": self.label, "output": tail,
+                    "prompt": prompt_in(tail) if self.active() else None, "external": False,
+                    "can_answer": True, "config": self.config, "started": self.started,
                     "seconds": round(time.time() - self.started) if self.started else 0}
 
 

@@ -78,3 +78,43 @@ def test_session_ids() -> None:
     assert CodexAgent(None).session_id(codex) == "t-1"
     claude = 'not json\n{"type":"system","subtype":"init","session_id":"s-1"}'
     assert ClaudeCodeAgent(None).session_id(claude) == "s-1"
+
+
+def two_arm_context() -> Any:
+    from rua_eval.agents.base import Budget, EpisodeContext
+
+    return EpisodeContext(
+        task="t", instruction="hand me the block", station=NONE, lease=NONE, arm="left",
+        cameras=["right_wrist", "phone_exo"], budget=Budget(), model=None,
+        log=lambda event, **fields: None, sim=NONE, setup=NONE,
+        arms=("left", "right"), human_role="collaborator",
+    )  # fmt: skip
+
+
+def step_arms(robot: Any) -> set[str]:
+    sequence = next(t for t in robot.tools if t.name == "action_sequence")
+    return set(sequence.parameters_schema["properties"]["steps"]["items"]["properties"]["arms"]["properties"])
+
+
+def test_cli_harness_gets_both_arms_and_the_person_rules() -> None:
+    for agent in (ClaudeCodeHarnessAgent(None), CodexHarnessAgent(None)):
+        robot = agent.make_tools(two_arm_context())
+        assert isinstance(robot, PersistentRobotTools) and step_arms(robot) == {"left", "right"}
+        assert "wait_for_human" in [t.name for t in robot.tools]
+
+        async def context() -> dict:
+            return {}
+
+        robot.context = context  # type: ignore[method-assign]  # no station here
+        prompt = asyncio.run(agent.system_prompt(robot, two_arm_context()))
+        assert "2 SO-101 robot arms" in prompt and robot.shared_space_notes() in prompt
+
+
+def test_cli_amp_kernel_drives_both_arms() -> None:
+    from rua_eval.agents.code import ClaudeCodeAmpAgent, CodexAmpAgent, kernel_notes
+
+    for agent in (ClaudeCodeAmpAgent(None), CodexAmpAgent(None)):
+        robot = agent.make_tools(two_arm_context())
+        assert [t.name for t in robot.tools] == ["python", "finish"]  # the CLI sees only these
+        assert step_arms(robot.inner) == {"left", "right"}  # robot.action_sequence in the kernel
+        assert "Arms and people" in kernel_notes(robot)

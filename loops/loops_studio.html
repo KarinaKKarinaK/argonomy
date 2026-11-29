@@ -223,7 +223,14 @@ const LOOPS = {
   harness: {label: "Harness", kind: "eval", tag: "rua_eval", blurb: "Tool calls with Embo-Harness's rules"},
   embo: {label: "Embo", kind: "eval", tag: "rua_eval", blurb: "Plans subgoals first, with SO-101 notes"},
   react: {label: "React", kind: "eval", tag: "rua_eval", blurb: "Plain observe → act baseline"},
+  // The same harness and AMP loops in a CLI session (your Claude Code or Codex login, no API key).
+  "claude-harness": {label: "Harness", kind: "eval", cli: "Claude Code", tag: "Claude Code", blurb: "Harness rules in a Claude Code session"},
+  "claude-amp": {label: "AMP", kind: "eval", cli: "Claude Code", tag: "Claude Code", blurb: "Code as policy in a Claude Code session"},
+  "codex-harness": {label: "Harness", kind: "eval", cli: "Codex", tag: "Codex", blurb: "Harness rules in a Codex session"},
+  "codex-amp": {label: "AMP", kind: "eval", cli: "Codex", tag: "Codex", blurb: "Code as policy in a Codex session"},
 };
+// Model choices for the CLI loops: "default" is the CLI's own default (CLI_MODEL unset).
+const CLI_MODELS = {"Claude Code": ["default", "opus", "sonnet", "haiku"], "Codex": ["default"]};
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({"&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;"}[c]));
 const saved = JSON.parse(localStorage.getItem("studio") || "{}");
@@ -270,9 +277,12 @@ function applyLoop() {
     : ui.target === "sim" ? "RUA's no-physics stand-in: motion without hardware, no camera." : "rua_eval enables the arm itself; you confirm the set-up and judge the result here.";
   $("providerField").hidden = !viewer; $("effortField").hidden = !viewer; $("budgetFields").hidden = viewer; $("roleField").hidden = viewer;
   $("lessonSec").hidden = !l.lessons;
-  $("loopNote").textContent = viewer ? `Runs through the ${l.label} viewer server.` : "Runs through rua_eval on the Gemini API; set-up and verdict prompts appear below.";
-  $("promptTitle").textContent = `Prompt · ${l.label}`;
-  if (!viewer) fillModels(GEMINI_MODELS.map((m) => ({id: m, label: m})));
+  $("loopNote").textContent = viewer ? `Runs through the ${l.label} viewer server.`
+    : l.cli ? `Runs through rua_eval in a ${l.cli} session (your ${l.cli} login, no API key; the turn budget counts tool calls); set-up and verdict prompts appear below.`
+    : "Runs through rua_eval on the Gemini API; set-up and verdict prompts appear below.";
+  $("promptTitle").textContent = `Prompt · ${l.label}${l.cli ? ` (${l.cli})` : ""}`;
+  if (l.cli) fillModels(CLI_MODELS[l.cli].map((m) => ({id: m, label: m === "default" ? `${l.cli} default` : m})));
+  else if (!viewer) fillModels(GEMINI_MODELS.map((m) => ({id: m, label: m})));
 }
 function fillModels(models) {
   const keep = saved.model;
@@ -714,6 +724,24 @@ $("stopRun").onclick = async () => {
 };
 async function answer(text) { try { await post("/loops/api/run/answer", {text}); } catch (e) { $("runMsg").textContent = `Error: ${e.message}`; } refresh(); }
 
+/* ---------- following a run started anywhere (studio, terminal, an agent) ---------- */
+// Once per run (by its start time): switch to its loop and copy its settings and task into the
+// form, so the studio shows what is actually running. Later edits by hand are left alone.
+function syncRun(r) {
+  if (!r || !r.config || !r.started || !r.active || ui.syncedRun === r.started) return;
+  ui.syncedRun = r.started;
+  const c = r.config;
+  if (c.loop && LOOPS[c.loop] && c.loop !== ui.loop) void selectLoop(c.loop);
+  ui.target = c.sim ? "sim" : "real";
+  const set = (id, v) => { if (v !== undefined && v !== null && v !== "" && $(id)) $(id).value = v; };
+  if (c.model && ![...$("model").options].some((o) => o.value === c.model))
+    $("model").insertAdjacentHTML("beforeend", `<option value="${esc(c.model)}">${esc(c.model)}</option>`);
+  set("model", c.model); set("turns", c.max_turns); set("secs", c.max_seconds); set("role", c.human_role || "");
+  if (c.task) $("text").value = c.task;
+  applyLoop(); save();
+  say(`Following a run${r.external ? " started outside the studio" : ""}: ${c.loop} on ${c.model}${c.arms ? `, arms ${c.arms}` : ""}${c.cameras?.length ? `, cameras ${c.cameras.join(", ")}` : ""}${c.extra_cameras ? ` + ${c.extra_cameras}` : ""}.`, "sys");
+}
+
 /* ---------- polling ---------- */
 async function refresh() {
   let s; try { s = await (await fetch(`/loops/api/status?target=${sim() ? "sim" : "real"}`)).json(); } catch { $("status").innerHTML = "<dt>UI</dt><dd>not reachable</dd>"; return; }
@@ -733,11 +761,13 @@ async function refresh() {
   const armDot = (a) => a ? `<span class="dot ${a.mode === "disabled" ? "ok" : "warn"}"></span>${esc(a.mode)}` : `<span class="dot bad"></span>down`;
   $("status").innerHTML = `<dt>Real arm</dt><dd>${armDot(s.station)}</dd><dt>Camera station</dt><dd>${esc(s.camera_station || "down")}</dd><dt>${esc(ui.camera || "Cameras")}</dt><dd><span class="dot ${cameraReady ? "ok" : "bad"}"></span>${ui.camera ? (cameraReady ? "frames OK" : "no frames") : `${cameras.filter((c) => c.available).length}/${cameras.length} with frames`}</dd>
     <dt>Stand-in</dt><dd>${armDot(s.sim)}</dd>` + Object.entries(s.viewers).map(([k, v]) => `<dt>${esc(v.label)}</dt><dd><span class="dot ${v.up ? "ok" : "bad"}"></span>${v.up ? (v.run === "running" ? "running a task" : "ready") : "off"}</dd>`).join("");
+  syncRun(s.run);
   if (loop().kind === "eval") {
     const r = s.run;
     if (r.label && r.output !== ui.evalShown) { ui.evalShown = r.output; renderLog(); }
     const ask = $("ask");
-    if (r.prompt === "enter") { ask.hidden = false; ask.innerHTML = `Set up the table for the task, then <button class="btn primary sm" onclick="answer('')">Start the agent</button>`; }
+    if (r.prompt && r.external && !r.can_answer) { ask.hidden = false; ask.innerHTML = `This run was started in a terminal and is waiting for an answer there.`; }
+    else if (r.prompt === "enter") { ask.hidden = false; ask.innerHTML = `Set up the table for the task, then <button class="btn primary sm" onclick="answer('')">Start the agent</button>`; }
     else if (r.prompt === "yn") { ask.hidden = false; ask.innerHTML = `Was the task done as instructed? <button class="btn primary sm" onclick="answer('y')">Yes</button><button class="btn sm" onclick="answer('n')">No</button>`; }
     else if (r.prompt === "note") { ask.hidden = false; ask.innerHTML = `Note (optional) <input type="text" id="note" style="flex:1;min-width:160px"><button class="btn primary sm" onclick="answer(document.getElementById('note').value)">Save</button>`; }
     else ask.hidden = true;

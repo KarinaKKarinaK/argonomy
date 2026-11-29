@@ -19,19 +19,10 @@ from google.genai import types
 from hebbian_rua import RobotTools
 
 from rua_eval.agents.base import AgentResult, EpisodeContext
-from rua_eval.agents.code import PROMPT, CodeRobotTools, Kernel, sdk_reference
+from rua_eval.agents.code import PROMPT, CodeRobotTools, Kernel, kernel_notes, sdk_reference
 from rua_eval.agents.gemini_harness import GeminiHarnessAgent
 from rua_eval.agents.react import FinishingRobotTools
 from rua_eval.shared_space import guard_from_environment
-
-
-def kernel_notes(robot: CodeRobotTools) -> str:
-    """Two-arm and person notes, phrased for robot.<tool>(...) calls in the kernel."""
-    inner = robot.inner
-    notes = inner.shared_space_notes() if hasattr(inner, "shared_space_notes") else ""
-    if not notes:
-        return ""
-    return "\n\n## Arms and people\n(These tools are `robot.<tool>(...)` in your kernel.)" + notes
 
 
 class GeminiAmpAgent(GeminiHarnessAgent):

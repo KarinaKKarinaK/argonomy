@@ -44,7 +44,10 @@ from hebbian_rua import (
     RobotTools,
     RobotToolSpec,
 )
-from hebbian_rua.client.llm.robot_tools import CallWrapper
+from hebbian_rua.client.llm.robot_tools import CallWrapper, CapturedObservation
+
+from rua_eval import external_cameras
+from rua_eval.external_cameras import ExternalCamera
 
 ROLES = ("collaborator", "coworker", "supervisor")
 
@@ -245,17 +248,27 @@ class SharedSpaceTools(RobotTools):
     arms: tuple[str, ...] = ()
     role: str | None = None
     guard: HumanGuard | None = None
+    external: tuple[ExternalCamera, ...] = ()  # cameras the station can't open (EXTRA_CAMERAS)
     yields = 0  # moves stopped for a person, for the episode's record
     clock: Callable[[], float] = staticmethod(time.monotonic)
     sleep: Callable[[float], Any] = staticmethod(asyncio.sleep)
 
     def share_space(
-        self, arms: Sequence[str], role: str | None = None, guard: HumanGuard | None = None
+        self,
+        arms: Sequence[str],
+        role: str | None = None,
+        guard: HumanGuard | None = None,
+        external: Sequence[ExternalCamera] | None = None,
     ) -> "SharedSpaceTools":
-        """Configure in place and return a view with the named-arm scope when there are 2+ arms."""
+        """Configure in place and return a view with the named-arm scope when there are 2+ arms.
+
+        `external` defaults to the EXTRA_CAMERAS cameras (rua_eval/external_cameras.py)."""
         if role is not None and role not in ROLES:
             raise ValueError(f"role must be one of {ROLES}")
         self.arms, self.role, self.guard = tuple(arms) or (self.arm,), role, guard
+        self.external = tuple(
+            external_cameras.from_environment(skip=self.cameras or ()) if external is None else external
+        )
         return self.map_tools(for_arms(self.arms)) if len(self.arms) > 1 else self
 
     @property
@@ -263,7 +276,36 @@ class SharedSpaceTools(RobotTools):
         return len(self.arms) > 1
 
     def shared_space_notes(self) -> str:
-        return arm_notes(self.arms) + role_notes(self.role)
+        return arm_notes(self.arms) + role_notes(self.role) + self.external_notes()
+
+    def external_notes(self) -> str:
+        if not self.external:
+            return ""
+        names = ", ".join(c.name for c in self.external)
+        return (
+            f"\nExtra cameras: {names}. Their frames come with every observation like the others "
+            "(the name says where each is mounted, e.g. left_wrist is on the left arm's gripper), "
+            "but preview_pose can't draw on them."
+        )
+
+    async def _external_frames(self) -> dict[str, bytes]:
+        frames = await asyncio.gather(*(asyncio.to_thread(c.latest) for c in self.external))
+        return {c.name: f for c, f in zip(self.external, frames, strict=True) if f is not None}
+
+    async def capture(self, note: str = "", extra_lines: Sequence[str] = (), **options: Any) -> CapturedObservation:
+        captured = await super().capture(note, extra_lines, **options)
+        if not self.external:
+            return captured
+        observation = captured.observation
+        frames = await self._external_frames()
+        missing = [c.name for c in self.external if c.name not in frames]
+        text = observation.text
+        if missing:
+            text += f"\n(no current frame from {', '.join(missing)})"
+        return replace(
+            captured,
+            observation=replace(observation, text=text, cameras={**observation.cameras, **frames}),
+        )
 
     @property
     def tools(self) -> list[RobotToolSpec]:
@@ -297,6 +339,66 @@ class SharedSpaceTools(RobotTools):
         *,
         expected_revision: int | None = None,
         expected_revisions: Mapping[str, int] | None = None,
+    ) -> list[RobotToolResult]:
+        results = await self._execute(calls, wrap, expected_revision, expected_revisions)
+        results = self._nudge_when_idle(calls, results)
+        results = await self._retry_camera_refusals(calls, results, wrap, expected_revision, expected_revisions)
+        if self.external and any(r.cameras for r in results):
+            frames = await self._external_frames()
+            results = [replace(r, cameras={**r.cameras, **frames}) if r.cameras else r for r in results]
+        return results
+
+    def _nudge_when_idle(
+        self, calls: Sequence[RobotToolCall], results: list[RobotToolResult]
+    ) -> list[RobotToolResult]:
+        """After IDLE_NUDGE_CALLS batches with no motion, tell the model to act (it over-plans:
+        previews and observes for minutes on the real arm without moving)."""
+        if any(c.name in MOTION_TOOLS for c in calls):
+            self.idle_batches = 0
+            return results
+        self.idle_batches = getattr(self, "idle_batches", 0) + 1
+        if self.idle_batches < IDLE_NUDGE_CALLS or not results:
+            return results
+        note = (
+            f"\n\nNOTE: {self.idle_batches} tool calls in a row without moving an arm. Stop "
+            "previewing and re-checking: send the next action_sequence now, and correct from what "
+            "the cameras show afterwards."
+        )
+        return [*results[:-1], replace(results[-1], text=results[-1].text + note)]
+
+    async def _retry_camera_refusals(
+        self,
+        calls: Sequence[RobotToolCall],
+        results: list[RobotToolResult],
+        wrap: CallWrapper | None,
+        expected_revision: int | None,
+        expected_revisions: Mapping[str, int] | None,
+    ) -> list[RobotToolResult]:
+        """Re-send calls the station refused for a missing camera frame, for CAMERA_WAIT_SECONDS.
+
+        The station refuses such a call before moving (HTTP 409 "Required camera ... is
+        unavailable. Motion resumes when it gives a fresh frame"), so re-sending it is safe; a
+        USB or phone camera that stalls for a second would otherwise end the episode."""
+        deadline = self.clock() + CAMERA_WAIT_SECONDS
+        while self.clock() < deadline:
+            refused = [i for i, r in enumerate(results) if camera_refusal(r)]
+            if not refused:
+                return results
+            await self.sleep(CAMERA_RETRY_SECONDS)
+            again = await self._execute(
+                [calls[i] for i in refused], wrap, expected_revision, expected_revisions
+            )
+            for i, result in zip(refused, again, strict=True):
+                results[i] = result
+        note = f"(a required camera gave no frame for {CAMERA_WAIT_SECONDS:.0f} s; nothing moved) "
+        return [replace(r, text=note + r.text) if camera_refusal(r) else r for r in results]
+
+    async def _execute(
+        self,
+        calls: Sequence[RobotToolCall],
+        wrap: CallWrapper | None,
+        expected_revision: int | None,
+        expected_revisions: Mapping[str, int] | None,
     ) -> list[RobotToolResult]:
         local = [c for c in calls if c.name == WAIT_TOOL or (self.two_arms and c.name == "preview_pose")]
         if not local:
@@ -432,6 +534,16 @@ class SharedSpaceTools(RobotTools):
     @staticmethod
     def _waited(call: RobotToolCall, text: str) -> RobotToolResult:
         return RobotToolResult(call, text, is_error=False, data={"waited": text})
+
+
+IDLE_NUDGE_CALLS = 2  # batches without motion before the nudge
+CAMERA_WAIT_SECONDS = 15.0
+CAMERA_RETRY_SECONDS = 1.0
+
+
+def camera_refusal(result: RobotToolResult) -> bool:
+    """The station refused the call because a required camera has no fresh frame."""
+    return result.is_error and "Required camera" in result.text and "unavailable" in result.text
 
 
 def guard_from_environment(cameras: Sequence[str], model: str | None, enabled: bool) -> HumanGuard | None:

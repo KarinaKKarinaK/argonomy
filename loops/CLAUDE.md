@@ -53,6 +53,7 @@ Code: `loops/rua_eval/rua_eval/shared_space.py` (tests: `tests/test_shared_space
   The hardware profile was checked with `rua config` against a copy of the registry, not on two physical arms.
 
 ## Things to know
+- Claude Code / Codex sessions instead of the Gemini API loop (Embo-Harness style): `./loops.sh run claude-harness|codex-harness|claude-amp|codex-amp "task"` (also in the studio). The CLI owns the model calls with your CLI login; the robot tools reach it over MCP (`rua_eval/mcp_proxy.py` → `bridge.py`) with its own tools off; nudges resume the same session. `CLI_MODEL` picks the model (default: the CLI's). Two arms, `HUMAN_ROLE` and the guard work as for the Gemini loops; `MAX_TURNS` counts tool calls. The hackathon entry itself must use Gemini.
 - Hardware: the arm is named `arm` on the station. macOS renumbers cameras, so
   `loops.sh station` finds the wrist camera by name (`WRIST_CAMERA_NAME`, default "USB HD Camera") or `WRIST_CAMERA=<n>`.
   With LiveKit configured, the studio creates private phone invites. Its camera pane is a grid of every station

@@ -8,6 +8,8 @@
 #   ./loops.sh viewer [stock|argonomy|all] start viewers side by side (stock :8793, argonomy :8794)
 #   ./loops.sh run amp|harness|embo|react "task" [rua_eval options...]
 #   ./loops.sh run <any rua_eval agent> "task" [options...]
+#   ./loops.sh run claude-harness|codex-harness|claude-amp|codex-amp "task"   the same loops in a Claude Code
+#                                          or Codex session (your CLI login, no API key; CLI_MODEL picks its model)
 #   ./loops.sh stop viewer|station|sim|ui|all
 #   ./loops.sh sim                         start RUA's no-physics stand-in arm (no hardware) on :8892
 #   SIM=1 ./loops.sh run harness "task"    dry-run any loop against the stand-in instead of the real arm
@@ -20,7 +22,8 @@
 #   ./loops.sh phone exo                   invite a phone camera (needs LiveKit Cloud); its feed is phone_exo
 #   PHONES=exo HUMAN_ROLE=collaborator ./loops.sh run harness "task"   the agent also sees phone_exo
 #
-# Settings (environment): GEMINI_MODEL (gemini-4-neon), MAX_TURNS (30), MAX_SECONDS (600),
+# Settings (environment): GEMINI_MODEL (gemini-4-neon), CLI_MODEL (Claude Code/Codex model; default: the CLI's),
+# MAX_TURNS (30; tool calls for the CLI loops), MAX_SECONDS (600),
 # START (current: no reset move; or 5 joint angles in radians),
 # WRIST_CAMERA_NAME ("USB HD Camera", looked up at each start) or WRIST_CAMERA (a device number),
 # CAMERAS ("name=<camera name, name#2 for the second of that name, or device number>;...",
@@ -58,6 +61,12 @@ agent_for() {
   case "$1" in
     amp) echo gemini_amp ;;          # *_amp on Gemini: code as policy + harness rules
     harness) echo gemini_harness ;;  # *_harness on Gemini: effort high, no early give-up, nudges
+    # The same two loops in a CLI session (rua_eval/agents/harness.py, code.py): the CLI owns the
+    # model calls, the robot tools reach it over MCP, nudges resume the same session.
+    claude-harness) echo claude_code_harness ;;
+    codex-harness) echo codex_harness ;;
+    claude-amp) echo claude_code_amp ;;
+    codex-amp) echo codex_amp ;;
     *) echo "$1" ;;                  # embo, react, or any rua_eval agent name
   esac
 }
@@ -222,6 +231,15 @@ cmd_run() {
     echo "usage: $0 run amp|harness|embo|react|<rua_eval agent> \"task\" [options]" >&2; exit 2; }
   shift 2
   local agent; agent="$(agent_for "$name")"
+  # Gemini loops take GEMINI_MODEL; Claude Code and Codex loops take CLI_MODEL or the CLI's own default.
+  local model="${GEMINI_MODEL:-gemini-4-neon}" model_flags
+  case "$agent" in
+    claude_code*|codex*)
+      model="${CLI_MODEL:-}"
+      [[ -z "$model" || "$model" =~ ^[A-Za-z0-9._:-]{1,80}$ ]] || { echo "invalid CLI_MODEL: $model" >&2; exit 2; }
+      command -v "${agent%%_*}" >/dev/null || { echo "${agent%%_*} CLI not found on PATH" >&2; exit 1; } ;;
+  esac
+  model_flags=(); [ -n "$model" ] && model_flags=(--model "$model")
   local start_command=station
   case "${SIM:-0}" in 1) start_command=sim ;; 2) start_command=sim2 ;; esac
   up "$STATION_URL/state" || { echo "station is down: run $0 $start_command" >&2; exit 1; }
@@ -248,11 +266,29 @@ cmd_run() {
   local person=()
   [ -n "${HUMAN_ROLE:-}" ] && person+=(--human-role "$HUMAN_ROLE")
   case "${GUARD:-}" in 1) person+=(--guard) ;; 0) person+=(--no-guard) ;; esac
-  echo "agent: $agent  model: ${GEMINI_MODEL:-gemini-4-neon}  start: ${START:-current}  arms: $arms  person: ${HUMAN_ROLE:-none}  $(arm_line)"
+  echo "agent: $agent  model: ${model:-CLI default}  start: ${START:-current}  arms: $arms  person: ${HUMAN_ROLE:-none}  $(arm_line)"
   [ "${SIM:-0}" != 0 ] || echo "In the viewer, leave Manual mode (disable the arm there) so rua_eval can take control."
+  # Let the studio show this run however it was started: its settings in run.json (pid = this
+  # process, which becomes uv's), its output copied to run.log. LOOPS_RUN_INPUT names a FIFO
+  # feeding this run's stdin, so the studio can answer its prompts too.
+  mkdir -p "$STATE"
+  STATE_DIR="$STATE" RUN_PID=$$ RUN_LOOP="$name" RUN_AGENT="$agent" RUN_TASK="$task" \
+    RUN_ARMS="$arms" RUN_CAMERAS="${cameras[*]}" RUN_MODEL="$model" python3 -c '
+import json, os, time
+e = os.environ
+info = {"pid": int(e["RUN_PID"]), "loop": e["RUN_LOOP"], "agent": e["RUN_AGENT"], "task": e["RUN_TASK"],
+        "model": e.get("RUN_MODEL") or "default", "sim": e.get("SIM", "0") != "0",
+        "arms": e["RUN_ARMS"], "cameras": e["RUN_CAMERAS"].replace("--camera ", "").split(),
+        "extra_cameras": e.get("EXTRA_CAMERAS", ""), "human_role": e.get("HUMAN_ROLE", ""),
+        "max_turns": int(e.get("MAX_TURNS") or 30), "max_seconds": int(e.get("MAX_SECONDS") or 600),
+        "input": e.get("LOOPS_RUN_INPUT", ""), "started": time.time()}
+with open(os.path.join(e["STATE_DIR"], "run.json"), "w") as f:
+    json.dump(info, f)
+' || echo "(could not write $STATE/run.json; the studio will not show this run)" >&2
+  exec > >(tee "$STATE/run.log") 2>&1
   cd "$HERE/rua_eval"
   exec uv run python -m rua_eval run --backend real --agent "$agent" \
-    --model "${GEMINI_MODEL:-gemini-4-neon}" --instruction "$task" \
+    ${model_flags[@]+"${model_flags[@]}"} --instruction "$task" \
     --start-joints "${START:-current}" --arm "$arms" "${cameras[@]}" ${person[@]+"${person[@]}"} \
     --server "$STATION_URL" --seeds 0 \
     --max-turns "${MAX_TURNS:-30}" --max-seconds "${MAX_SECONDS:-600}" "$@"
