@@ -26,7 +26,7 @@ Why a script and not plain `rua serve`: RUA 0.1.11 expects 12 V motors and accep
 
 This changes a protective limit to match our hardware. Hebbian has not validated RUA on 7.4 V motors as far as we know. They are weaker than the 12 V ones, so expect load trips sooner and keep speeds low. The 6.0 V floor is a chosen value, not a measured sag under load.
 
-First start on 29 Nov 2026: station responding, arm `disabled`, no fault, joint readings matching the calibration pose.
+First start on 29 Nov 2026: station responding, arm `disabled`, no fault, joint readings matching the calibration pose. Enabling the arm fails: see "Open fault" below.
 
 Check the arm is recognised, without moving it:
 ```sh
@@ -50,6 +50,22 @@ Then copy nothing: the tool writes straight into `arm-configs/`. Commit the chan
 | The station said "Supply voltage out of range: 7.4" and the arm showed "No feedback from the arm yet" | RUA's profile is for 12 V motors | `scripts/station_7v4.sh` |
 
 How we knew it was shared numbers: with the whole arm connected, only number 1 answered and almost every reply was garbled. With only the base motor connected, every reply was clean.
+
+## Open fault: the base motor runs away when switched on
+Found 29 Nov 2026, about 14:10. Not fixed. The arm cannot be enabled in RUA until it is.
+
+| What we saw | Detail |
+|-------------|--------|
+| RUA refuses to enable the arm | "Enable failed: Moved during enable". RUA allows 0.05 rad of movement in the first 0.25 s. |
+| Which joint | Only shoulder pan (motor 1). The other five stay still. |
+| With the goal set to its own position, motor 1 alone switched on | It drives toward lower positions, faster and faster: 1203, 1185, 1152, 1099, 1030 in 0.29 s, load rising from 164 to 472. |
+| Goal set 150 above, 150 below, 400 above | The same movement every time, in the same direction. It ignores the goal. |
+| On both sides of centre | The same |
+| Its stored settings | Same as the other motors: position mode, limits 675 to 3419, lock 0. Its position offset is -1894, the largest of the six. |
+
+What this suggests, not proven: the motor behaves as if its real target is far below wherever we tell it to go. The base motor's sensor wrap point sits inside its turning range, which is why calibration gave it such a large offset. The likely fix is mechanical: take the base horn off, turn the motor to the middle of its range, put the horn back, and calibrate again so the offset is small. Ask Hebbian before trying anything else.
+
+Until then, do not enable this arm. The tests above were run with a script that switches the motor off after 10 degrees of travel.
 
 ## Numbering motors without taking the arm apart
 `scripts/motors.py` does it using the arm's own short cables. It needs `pyserial`:

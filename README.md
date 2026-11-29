@@ -123,7 +123,7 @@ All paths are under `examples/typescript/` in RUA.
 | Operator panel in the viewer | Real. Opened in a browser, a lesson added from the page. |
 | Hold to talk | Written. Not yet tried with a microphone. |
 | A run with Gemini | Not yet done |
-| Our follower arm (serial 5C93149043) | Motors numbered, calibrated, and recognised by a RUA station: arm `disabled`, no fault, readings match the calibration pose (29 Nov, 13:42). No powered run yet. |
+| Our follower arm (serial 5C93149043) | Motors numbered, calibrated, and recognised by a RUA station. It cannot be enabled yet: the base motor runs away when switched on, and RUA correctly refuses. See docs/ARM.md. |
 | A run on a real SO-101 with cameras, in the Argonomy viewer | Not yet done |
 | Loops workbench | Merged from the `loops-studio` branch at 13:50. Not re-run by us after the merge, apart from the RUA patch it carries. |
 
