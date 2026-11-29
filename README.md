@@ -8,11 +8,11 @@ Built at the Hebbian x Gemini Robotics and Physical AI Hackathon 2026, Singapore
 <tr><th>Before: RUA 0.1.11 as shipped</th><th>After: with Argonomy</th></tr>
 <tr>
 <td valign="top"><img src="docs/img/before-panel.jpg" alt="RUA's task panel as shipped: a task box and the line Each task starts a new run; history is not carried over" width="360"></td>
-<td valign="top"><img src="docs/img/after-panel.png" alt="The task panel with Argonomy: Talk to the robot, Hold to talk, Lessons kept between runs with switches, an advice box and Runs compared" width="360"></td>
+<td valign="top"><img src="docs/img/after-panel.png" alt="The task panel with Argonomy: three cards. Talk to the robot with Hold to talk, Lessons kept between runs with a switch beside each, and Runs compared" width="360"></td>
 </tr>
 </table>
 
-Both pictures were taken on 29 November 2026 with our own arm connected and its motors off. The two lessons on the right were typed in as operator advice for the picture. Full window: [before](docs/img/before-viewer.jpg), [after](docs/img/after-viewer.jpg).
+Both pictures were taken on 29 November 2026. The left one has our own arm connected with its motors off. The right one is on RUA's stand-in arm. The two lessons on the right were typed in as operator advice for the picture, and no agent run had been done yet. Full window: [before](docs/img/before-viewer.jpg), [after](docs/img/after-viewer.jpg).
 
 ## Contents
 - [The problem](#the-problem)
@@ -133,7 +133,7 @@ Only things we measured. Nothing here is a target.
 |------|--------|-----|
 | Tests passing | 219 | RUA's own 207 plus 12 of ours, `pnpm test:viewer`, 29 Nov 2026 |
 | Time for the whole suite | 3.5 s | Same run |
-| Size of the patch | 18 files, 1,282 lines added, 25 removed | `git apply --numstat rua/argonomy.patch`, against RUA 0.1.11 |
+| Size of the patch | 18 files, 1,231 lines added, 25 removed | `git apply --numstat rua/argonomy.patch`, against RUA 0.1.11 |
 | New files in RUA | 4 | Lesson store, operator panel, two test files |
 | New dependencies | 0 | The patch touches no `package.json` |
 | Fresh build from this repo | Passes | `scripts/setup_rua.sh` into an empty folder, then the test suite |

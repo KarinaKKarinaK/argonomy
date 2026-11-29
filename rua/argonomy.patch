@@ -1332,25 +1332,15 @@ index f6ee017..c6f5e0a 100644
        {!settingsLocked &&
 diff --git a/examples/typescript/viewer/src/features/agent/operator-panel.tsx b/examples/typescript/viewer/src/features/agent/operator-panel.tsx
 new file mode 100644
-index 0000000..512c008
+index 0000000..185d5a4
 --- /dev/null
 +++ b/examples/typescript/viewer/src/features/agent/operator-panel.tsx
-@@ -0,0 +1,413 @@
+@@ -0,0 +1,362 @@
 +// WHY: The operator's side of a run. A message during a run steers it, a message after a run
 +// starts a follow-up that knows the last one, and lessons kept between runs can be switched off.
 +
-+import {
-+  HistoryIcon,
-+  LightbulbIcon,
-+  MessageSquareIcon,
-+  MicIcon,
-+  PlusIcon,
-+  SendIcon,
-+} from "lucide-react";
 +import { useEffect, useRef, useState } from "react";
-+import { Badge } from "@/components/ui/badge.js";
 +import { Button } from "@/components/ui/button.js";
-+import { Card, CardContent } from "@/components/ui/card.js";
 +import { Input } from "@/components/ui/input.js";
 +import { Switch } from "@/components/ui/switch.js";
 +import {
@@ -1501,246 +1491,205 @@ index 0000000..512c008
 +    typeof window !== "undefined" &&
 +    ("SpeechRecognition" in window || "webkitSpeechRecognition" in window);
 +
-+  const state = !run ? "none" : active ? "active" : "idle";
-+  const activeLessons = lessons.filter((lesson) => lesson.on).length;
++  const card = "grid gap-3 rounded-xl border border-border bg-background p-3";
++  const heading = "m-0 text-sm font-semibold";
++  const runState = !run ? "No run yet" : active ? "Run active" : "Run ended";
 +
 +  return (
-+    <section className="grid min-w-0 gap-3" aria-label="Talk to the robot">
-+      <Card
-+        size="sm"
-+        className={state === "active" ? "ring-2 ring-primary/50" : undefined}
-+      >
-+        <CardContent className="grid gap-2.5">
-+          <div className="flex items-center justify-between gap-2">
-+            <h3 className="flex items-center gap-2 font-semibold">
-+              <MessageSquareIcon className="size-4" aria-hidden="true" />
-+              Talk to the robot
-+            </h3>
-+            <Badge
-+              variant={
-+                state === "active"
-+                  ? "default"
-+                  : state === "idle"
-+                    ? "secondary"
-+                    : "outline"
-+              }
++    <section className="grid gap-3" aria-label="Operator">
++      <div className={card}>
++        <div className="flex items-center justify-between gap-2">
++          <h3 className={heading}>Talk to the robot</h3>
++          <span className="rounded-full border border-border px-2 py-0.5 text-xs text-muted-foreground">
++            {runState}
++          </span>
++        </div>
++        <p className="text-xs">{hint}</p>
++        <form
++          className="grid gap-2"
++          onSubmit={(event) => {
++            event.preventDefault();
++            void send(message);
++          }}
++        >
++          <label className="sr-only" htmlFor="operator-message">
++            Message to the robot
++          </label>
++          <Input
++            id="operator-message"
++            value={message}
++            maxLength={LESSON_TEXT_LIMIT}
++            placeholder={active ? "go left" : "now put it back"}
++            disabled={!run}
++            onChange={(event) => setMessage(event.target.value)}
++          />
++          <div className="flex items-center justify-end gap-2">
++            <Button
++              type="button"
++              variant="outline"
++              disabled={!run || !speechAvailable}
++              aria-pressed={listening}
++              onPointerDown={startListening}
++              onPointerUp={() => recognizer.current?.stop()}
++              onPointerLeave={() => recognizer.current?.stop()}
 +            >
-+              {state === "active"
-+                ? "Steering"
-+                : state === "idle"
-+                  ? "Follow-up"
-+                  : "No run yet"}
-+            </Badge>
-+          </div>
-+          <p className="text-xs text-muted-foreground">{hint}</p>
-+          <form
-+            className="flex min-w-0 gap-2"
-+            onSubmit={(event) => {
-+              event.preventDefault();
-+              void send(message);
-+            }}
-+          >
-+            <label className="sr-only" htmlFor="operator-message">
-+              Message to the robot
-+            </label>
-+            <Input
-+              id="operator-message"
-+              className="min-w-0 flex-1"
-+              value={message}
-+              maxLength={LESSON_TEXT_LIMIT}
-+              placeholder={
-+                active
-+                  ? "e.g. stop and open the gripper"
-+                  : "e.g. now put it back"
-+              }
-+              disabled={!run}
-+              onChange={(event) => setMessage(event.target.value)}
-+            />
++              {speechAvailable
++                ? listening
++                  ? "Listening…"
++                  : "Hold to talk"
++                : "No microphone support"}
++            </Button>
 +            <Button type="submit" disabled={!run || !message.trim()}>
-+              <SendIcon aria-hidden="true" />
 +              {active ? "Steer" : "Follow up"}
 +            </Button>
-+          </form>
-+          <Button
-+            type="button"
-+            variant={listening ? "default" : "outline"}
-+            className="w-full"
-+            disabled={!run || !speechAvailable}
-+            aria-pressed={listening}
-+            onPointerDown={startListening}
-+            onPointerUp={() => recognizer.current?.stop()}
-+            onPointerLeave={() => recognizer.current?.stop()}
-+          >
-+            <MicIcon aria-hidden="true" />
-+            {speechAvailable
-+              ? listening
-+                ? "Listening… release to send"
-+                : "Hold to talk"
-+              : "No microphone support in this browser"}
-+          </Button>
-+          {error && (
-+            <p role="alert" className="text-xs text-destructive">
-+              {error}
-+            </p>
-+          )}
-+        </CardContent>
-+      </Card>
-+
-+      <Card size="sm">
-+        <CardContent className="grid gap-2.5">
-+          <div className="flex items-center justify-between gap-2">
-+            <h3 className="flex items-center gap-2 font-semibold">
-+              <LightbulbIcon className="size-4" aria-hidden="true" />
-+              Lessons
-+              <Badge variant="outline">
-+                {activeLessons}/{lessons.length} on
-+              </Badge>
-+            </h3>
-+            <label
-+              htmlFor="use-lessons"
-+              className="flex items-center gap-2 text-xs text-muted-foreground"
-+            >
-+              Use in next run
-+              <Switch
-+                id="use-lessons"
-+                size="sm"
-+                checked={useLessons}
-+                onCheckedChange={onUseLessonsChange}
-+              />
-+            </label>
 +          </div>
-+          {lessons.length === 0 ? (
-+            <p className="text-xs text-muted-foreground">
-+              None yet. The agent writes them when it finishes a task, and you
-+              can add your own below.
-+            </p>
-+          ) : (
-+            <ul className="m-0 grid list-none gap-1.5 p-0">
-+              {lessons.map((lesson) => {
-+                const unproven =
-+                  lesson.uses >= UNPROVEN_AFTER_RUNS && lesson.completed === 0;
-+                return (
-+                  <li
-+                    key={lesson.id}
-+                    className={`flex items-start gap-2.5 rounded-lg px-2 py-1.5 ${lesson.on ? "bg-muted/60" : "opacity-60"}`}
-+                  >
-+                    <Switch
-+                      size="sm"
-+                      className="mt-0.5 shrink-0"
-+                      aria-label={`Use lesson: ${lesson.text}`}
-+                      checked={lesson.on}
-+                      onCheckedChange={(on) =>
-+                        void attempt(async () =>
-+                          setLessons(
-+                            await agentApi.switchLesson(baseUrl, lesson.id, on),
-+                          ),
-+                        )
-+                      }
-+                    />
-+                    <div className="grid min-w-0 gap-0.5">
-+                      <span className="break-words text-sm">{lesson.text}</span>
-+                      <span className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-+                        {lesson.by}
-+                        {" · "}
-+                        {lesson.uses > 0
-+                          ? `used in ${lesson.uses} ${lesson.uses === 1 ? "run" : "runs"}, ${lesson.completed} completed`
-+                          : "not used yet"}
-+                        {unproven && (
-+                          <Badge variant="destructive">not helping yet</Badge>
-+                        )}
-+                      </span>
-+                    </div>
-+                  </li>
-+                );
-+              })}
-+            </ul>
-+          )}
-+          <form
-+            className="flex min-w-0 gap-2"
-+            onSubmit={(event) => {
-+              event.preventDefault();
-+              const text = advice.trim();
-+              if (!text) return;
-+              setAdvice("");
-+              void attempt(async () =>
-+                setLessons(await agentApi.addLesson(baseUrl, text)),
-+              );
-+            }}
-+          >
-+            <label className="sr-only" htmlFor="operator-advice">
-+              Advice for next time
-+            </label>
-+            <Input
-+              id="operator-advice"
-+              className="min-w-0 flex-1"
-+              value={advice}
-+              maxLength={LESSON_TEXT_LIMIT}
-+              placeholder="Advice for next time"
-+              onChange={(event) => setAdvice(event.target.value)}
-+            />
-+            <Button type="submit" variant="outline" disabled={!advice.trim()}>
-+              <PlusIcon aria-hidden="true" />
-+              Keep
-+            </Button>
-+          </form>
-+        </CardContent>
-+      </Card>
++        </form>
++        {error && <p role="alert">{error}</p>}
++      </div>
 +
-+      <Card size="sm">
-+        <CardContent className="grid gap-2">
-+          <h3 className="flex items-center gap-2 font-semibold">
-+            <HistoryIcon className="size-4" aria-hidden="true" />
-+            Runs compared
-+          </h3>
-+          {history.length === 0 ? (
-+            <p className="text-xs text-muted-foreground">No runs yet.</p>
-+          ) : (
-+            <ol className="m-0 grid list-none divide-y divide-border p-0">
-+              {history.slice(0, RUNS_SHOWN).map((past) => {
-+                const ended =
-+                  past.phase.state === "ended"
-+                    ? past.phase.outcome.kind
-+                    : past.phase.state;
-+                const seconds = runSeconds(past);
-+                const stats = [
-+                  past.usage?.turns != null
-+                    ? `${past.usage.turns} ${past.usage.turns === 1 ? "turn" : "turns"}`
-+                    : null,
-+                  seconds != null ? `${seconds} s` : null,
-+                  past.memory ? `${past.memory.operatorMessages} msg` : null,
-+                  past.memory ? `${past.memory.lessonsUsed} lessons` : null,
-+                ].filter(Boolean);
-+                return (
-+                  <li key={past.id} className="grid min-w-0 gap-1 py-1.5">
-+                    <div className="flex min-w-0 items-center gap-2">
-+                      <span
-+                        className="min-w-0 flex-1 truncate text-sm"
-+                        title={past.request.task}
-+                      >
-+                        {past.request.task}
-+                      </span>
-+                      <Badge
-+                        variant={
-+                          ended === "completed"
-+                            ? "secondary"
-+                            : ended === "failed"
-+                              ? "destructive"
-+                              : "outline"
-+                        }
-+                      >
-+                        {ended}
-+                      </Badge>
-+                    </div>
-+                    <span className="text-xs text-muted-foreground tabular-nums">
-+                      {stats.join(" · ") || "-"}
-+                    </span>
-+                  </li>
-+                );
-+              })}
-+            </ol>
-+          )}
-+        </CardContent>
-+      </Card>
++      <div className={card}>
++        <h3 className={heading}>Lessons kept between runs</h3>
++        <div className="flex items-center justify-between gap-3 text-xs">
++          <label htmlFor="use-lessons">Use lessons in the next run</label>
++          <Switch
++            id="use-lessons"
++            size="sm"
++            checked={useLessons}
++            onCheckedChange={onUseLessonsChange}
++          />
++        </div>
++        {lessons.length === 0 ? (
++          <p className="text-xs">
++            None yet. The agent writes them when it finishes a task, and you can
++            add your own below.
++          </p>
++        ) : (
++          <ul className="m-0 grid list-none gap-2 border-t border-border p-0 pt-3">
++            {lessons.map((lesson) => (
++              <li
++                key={lesson.id}
++                className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-x-3"
++              >
++                <Switch
++                  size="sm"
++                  className="mt-0.5"
++                  aria-label={`Use lesson: ${lesson.text}`}
++                  checked={lesson.on}
++                  onCheckedChange={(on) =>
++                    void attempt(async () =>
++                      setLessons(
++                        await agentApi.switchLesson(baseUrl, lesson.id, on),
++                      ),
++                    )
++                  }
++                />
++                <div className="grid min-w-0 gap-0.5">
++                  <span className="break-words text-sm">{lesson.text}</span>
++                  <span className="text-xs text-muted-foreground">
++                    {lesson.by === "agent" ? "Agent" : "Operator"}
++                    {lesson.uses > 0
++                      ? ` · in ${lesson.uses} runs, ${lesson.completed} completed`
++                      : " · not used yet"}
++                    {lesson.uses >= UNPROVEN_AFTER_RUNS &&
++                    lesson.completed === 0
++                      ? " · has not helped yet, consider switching it off"
++                      : ""}
++                  </span>
++                </div>
++              </li>
++            ))}
++          </ul>
++        )}
++        <form
++          className="grid grid-cols-[minmax(0,1fr)_auto] gap-2"
++          onSubmit={(event) => {
++            event.preventDefault();
++            const text = advice.trim();
++            if (!text) return;
++            setAdvice("");
++            void attempt(async () =>
++              setLessons(await agentApi.addLesson(baseUrl, text)),
++            );
++          }}
++        >
++          <label className="sr-only" htmlFor="operator-advice">
++            Advice for next time
++          </label>
++          <Input
++            id="operator-advice"
++            value={advice}
++            maxLength={LESSON_TEXT_LIMIT}
++            placeholder="Advice for next time"
++            onChange={(event) => setAdvice(event.target.value)}
++          />
++          <Button type="submit" variant="outline" disabled={!advice.trim()}>
++            Keep
++          </Button>
++        </form>
++      </div>
++
++      <div className={card}>
++        <h3 className={heading}>Runs compared</h3>
++        {history.length === 0 ? (
++          <p className="text-xs">No runs yet.</p>
++        ) : (
++          <div className="overflow-x-auto">
++            <table className="w-full border-collapse text-xs">
++              <thead>
++                <tr className="text-left text-muted-foreground">
++                  <th scope="col" className="py-1 pr-2 font-medium">
++                    Task
++                  </th>
++                  <th scope="col" className="py-1 pr-2 font-medium">
++                    Ended
++                  </th>
++                  <th scope="col" className="py-1 pr-2 text-right font-medium">
++                    Turns
++                  </th>
++                  <th scope="col" className="py-1 pr-2 text-right font-medium">
++                    Secs
++                  </th>
++                  <th scope="col" className="py-1 pr-2 text-right font-medium">
++                    Lessons
++                  </th>
++                  <th scope="col" className="py-1 text-right font-medium">
++                    Msgs
++                  </th>
++                </tr>
++              </thead>
++              <tbody>
++                {history.slice(0, RUNS_SHOWN).map((past) => (
++                  <tr key={past.id} className="border-t border-border">
++                    <td
++                      className="max-w-28 truncate py-1 pr-2"
++                      title={past.request.task}
++                    >
++                      {past.request.task}
++                    </td>
++                    <td className="py-1 pr-2">
++                      {past.phase.state === "ended"
++                        ? past.phase.outcome.kind
++                        : past.phase.state}
++                    </td>
++                    <td className="py-1 pr-2 text-right tabular-nums">
++                      {past.usage?.turns ?? "-"}
++                    </td>
++                    <td className="py-1 pr-2 text-right tabular-nums">
++                      {runSeconds(past) ?? "-"}
++                    </td>
++                    <td className="py-1 pr-2 text-right tabular-nums">
++                      {past.memory?.lessonsUsed ?? "-"}
++                    </td>
++                    <td className="py-1 text-right tabular-nums">
++                      {past.memory?.operatorMessages ?? "-"}
++                    </td>
++                  </tr>
++                ))}
++              </tbody>
++            </table>
++          </div>
++        )}
++      </div>
 +    </section>
 +  );
 +}
