@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Argonomy</title>
+<style>
+  :root { color-scheme: light dark; --line: #8884; --accent: #c2410c; }
+  body { font: 16px/1.4 system-ui, sans-serif; margin: 0; padding: 16px; max-width: 900px; }
+  h1 { font-size: 20px; margin: 0 0 12px; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .06em; margin: 18px 0 6px; opacity: .7; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  input[type=text] { flex: 1; min-width: 200px; font: inherit; padding: 8px; border: 1px solid var(--line); border-radius: 6px; }
+  button { font: inherit; padding: 8px 14px; border: 1px solid var(--line); border-radius: 6px; cursor: pointer; }
+  button.main { background: var(--accent); color: #fff; border-color: var(--accent); }
+  button.stop { background: #b91c1c; color: #fff; border-color: #b91c1c; font-weight: 700; }
+  button.on { outline: 3px solid var(--accent); }
+  .big { display: flex; gap: 24px; font-variant-numeric: tabular-nums; }
+  .big div { flex: 1; border: 1px solid var(--line); border-radius: 8px; padding: 10px; }
+  .big b { display: block; font-size: 40px; line-height: 1.1; }
+  .late { color: #b91c1c; }
+  #log { border: 1px solid var(--line); border-radius: 8px; height: 260px; overflow: auto; padding: 8px; font-size: 14px; }
+  #log p { margin: 0 0 4px; }
+  .tag { font-size: 11px; border: 1px solid var(--line); border-radius: 4px; padding: 0 5px; margin-right: 6px; }
+  ul { list-style: none; padding: 0; margin: 0; }
+  li { padding: 4px 0; }
+  label.small { font-size: 14px; }
+</style>
+</head>
+<body>
+<h1>Argonomy</h1>
+
+<h2>Job</h2>
+<div class="row">
+  <input id="job" type="text" value="Get the watch to the corner" aria-label="Job">
+  <button class="main" id="run">Run</button>
+  <label class="small"><input type="checkbox" id="mem" checked> Memory on</label>
+  <label class="small"><input type="checkbox" id="blind"> Camera covered</label>
+</div>
+
+<h2>Talk to it (during a run it steers, between runs it is a follow-up)</h2>
+<div class="row">
+  <input id="msg" type="text" placeholder="go left / now put it back" aria-label="Message">
+  <button id="send">Send</button>
+  <button id="mic">Hold to talk</button>
+  <button class="stop" id="stop">STOP</button>
+</div>
+
+<h2>This run</h2>
+<div class="big">
+  <div>Clock <b id="clock">60.0</b></div>
+  <div>Touches <b id="touches">-</b></div>
+  <div>Model calls <b id="calls">-</b></div>
+  <div>Result <b id="result">-</b></div>
+</div>
+
+<h2>What it has learned (untick to switch a lesson off)</h2>
+<ul id="lessons"></ul>
+
+<h2>What is happening</h2>
+<div id="log" aria-live="polite"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const post = (path, body) => fetch(path, {method: "POST", headers: {"Content-Type": "application/json"}, body: JSON.stringify(body || {})});
+const LIMIT = 60;  // seconds on the countdown. Set this after measuring real runs.
+let started = null, timer = null;
+
+function tick() {
+  const left = LIMIT - (Date.now() - started) / 1000;
+  $("clock").textContent = left.toFixed(1);
+  $("clock").classList.toggle("late", left < 0);
+}
+function line(e) {
+  const p = document.createElement("p");
+  const tag = document.createElement("span");
+  tag.className = "tag";
+  tag.textContent = e.by ? e.stage + " / " + e.by : e.stage;
+  p.append(tag, e.t + "  " + e.text);
+  $("log").append(p);
+  $("log").scrollTop = $("log").scrollHeight;
+}
+async function lessons() {
+  const state = await (await fetch("/state")).json();
+  $("lessons").replaceChildren(...state.lessons.map((l, i) => {
+    const li = document.createElement("li"), lab = document.createElement("label"), box = document.createElement("input");
+    box.type = "checkbox"; box.checked = l.on;
+    box.onchange = () => post("/lesson", {i, on: box.checked});
+    lab.append(box, " " + l.text + "  (" + l.by + ", " + l.from + ")");
+    li.append(lab);
+    return li;
+  }));
+}
+new EventSource("/events").onmessage = m => {
+  const e = JSON.parse(m.data);
+  line(e);
+  if (e.stage === "job") {
+    started = Date.now(); clearInterval(timer); timer = setInterval(tick, 100);
+    for (const id of ["touches", "calls", "result"]) $(id).textContent = "-";
+  }
+  if (e.stage === "proof") {
+    clearInterval(timer);
+    $("touches").textContent = e.touches ?? "-";
+    $("calls").textContent = e.model_calls ?? "-";
+    $("result").textContent = e.status || "-";
+  }
+  if (e.stage === "lesson" || e.stage === "proof") lessons();
+};
+$("run").onclick = () => post("/run", {job: $("job").value, memory: $("mem").checked, blind: $("blind").checked});
+const send = text => { if (text.trim()) post("/say", {text}); $("msg").value = ""; };
+$("send").onclick = () => send($("msg").value);
+$("msg").onkeydown = e => { if (e.key === "Enter") send($("msg").value); };
+$("stop").onclick = () => send("stop");
+
+// Voice: the browser turns speech into text. It goes down the same path as typing.
+const Speech = window.SpeechRecognition || window.webkitSpeechRecognition;
+if (!Speech) { $("mic").disabled = true; $("mic").textContent = "No mic in this browser"; }
+else {
+  const rec = new Speech();
+  rec.lang = "en-SG"; rec.interimResults = false;
+  rec.onresult = e => send(e.results[0][0].transcript);
+  rec.onend = () => $("mic").classList.remove("on");
+  const down = () => { try { rec.start(); $("mic").classList.add("on"); } catch (_) {} };
+  $("mic").onpointerdown = down;
+  $("mic").onpointerup = () => rec.stop();
+}
+lessons();
+</script>
+</body>
+</html>
