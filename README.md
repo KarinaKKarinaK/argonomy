@@ -53,6 +53,34 @@ The left picture is RUA's task panel as shipped. The right one and the wide one 
 <tr><td colspan="2" align="center"><img src="docs/img/after-runs.png" alt="The Runs compared panel: a one-line takeaway, turns, seconds and input tokens with and without lessons, turns in each run, a labelled timeline, and a table of the latest runs" width="100%"></td></tr>
 </table>
 
+## What changed, in numbers
+| | RUA 0.1.11 example viewer | With Argonomy |
+|---|---|---|
+| Lessons kept after a run | 0 | Up to 5 per run, at most 8 given to the next run |
+| Model turns on a repeated simple task | 3.0 | 2.0 |
+| Seconds on that task | 27.1 | 17.1 (37% less) |
+| Input tokens on that task | 16,965 | 9,916 (42% fewer) |
+| Ways to redirect a moving arm | Stop | Stop, or a message that changes the plan |
+| What a new run knows of the last one | Nothing | Its task and how it ended |
+| Lessons kept from 28 benchmark runs | n/a | 5, after near-duplicates are dropped |
+| Tests | 207 | 230 (RUA's 207 still pass) |
+| Teleoperation or training needed | None | None |
+
+The run figures are from the benchmark in [Results](#results), on RUA's simulated arm.
+
+## On the table
+Our SO-101 follower on the day, from the team's phone footage: three frames a few seconds to a minute and a half apart, as the arm moves toward the box.
+
+<table>
+<tr>
+<td><img src="docs/img/so101-1.jpg" alt="The SO-101 arm upright on the table beside the wooden box, with the operator at a laptop" width="100%"></td>
+<td><img src="docs/img/so101-2.jpg" alt="The SO-101 arm reaching out toward the wooden box" width="100%"></td>
+<td><img src="docs/img/so101-3.jpg" alt="The SO-101 arm extended along the table edge" width="100%"></td>
+</tr>
+</table>
+
+These frames show the hardware. The measured runs in this README are on RUA's simulated arm.
+
 ## What it adds
 | Capability | What happens |
 |------------|--------------|
@@ -248,9 +276,9 @@ cd rua-checkout && pnpm test:viewer
 | `scripts/station_7v4.sh`, `scripts/motors.py`, `arm-configs/` | Our 7.4 V arm: station start, motor numbering, calibration |
 | `docs/WHY.md` | Gaps addressed, before and after row by row, the path to robot skills, what to measure |
 | `docs/ARM.md` | Our arm: setup, fixes and the open base motor fault |
-| `loops/`, `docs/LOOPS.md` | Loops workbench: a studio for comparing agent loops on one arm, with a phone camera over LiveKit |
+| `loops/`, `docs/LOOPS.md` | Loops workbench: a studio for comparing agent loops on one or two arms, with a phone camera over LiveKit |
 | `HABIT-policy-training/` | Pinned submodule: training code for the HABIT dataset |
-| `argonomy/`, `run.py`, `web/`, `tests/` | An early Python prototype of the same behaviour on a fake table. Not part of the demo. |
+| `prototype/` | An early Python prototype of the same behaviour on a fake table. Not part of the demo. |
 
 ## Next steps
 None of this is built yet.
