@@ -40,6 +40,7 @@ from hebbian_rua.client.llm.robot_tools import CallWrapper
 from pydantic import BaseModel, ConfigDict, Field
 from pydantic_core import to_jsonable_python
 
+from rua_eval.shared_space import SharedSpaceTools, guard_from_environment
 from rua_eval.agents.base import EpisodeContext
 from rua_eval.agents.cli import ClaudeCodeAgent, CliAgent, CodexAgent
 from rua_eval.agents.harness import PersistentRobotTools, keep_going
@@ -318,10 +319,20 @@ class CodeRobotTools(PersistentRobotTools):
     joints = False
 
     @property
+    def yields(self) -> int:  # type: ignore[override]
+        """The guard runs on the kernel's tools; report its count."""
+        inner = self.__dict__.get("_inner")
+        return getattr(inner, "yields", 0) if inner is not None else 0
+
+    @property
     def inner(self) -> RobotTools:
         """The plain robot tools the kernel's `robot` calls."""
         if "_inner" not in self.__dict__:
-            robot = RobotTools(self.station, self.lease, self.arm, self.cameras)
+            # The arms, person role and guard set on these tools (gemini_amp's tools_for)
+            # carry over, so robot.action_sequence(...) in the kernel moves both arms.
+            robot = SharedSpaceTools(self.station, self.lease, self.arm, self.cameras).share_space(
+                self.arms or (self.arm,), self.role, self.guard
+            )
             if not self.joints:
                 robot = robot.map_tools(
                     filter_sequence_actions(lambda action: action != "joints")
@@ -451,6 +462,15 @@ WORKSPACE_NOTE = (
 )
 
 
+def kernel_notes(robot: CodeRobotTools) -> str:
+    """Two-arm and person notes, phrased for robot.<tool>(...) calls in the kernel."""
+    inner = robot.inner
+    notes = inner.shared_space_notes() if hasattr(inner, "shared_space_notes") else ""
+    if not notes:
+        return ""
+    return "\n\n## Arms and people\n(These tools are `robot.<tool>(...)` in your kernel.)" + notes
+
+
 class CodeAgent(CliAgent):
     """Mixin over ClaudeCodeAgent or CodexAgent: python + finish, harness rules."""
 
@@ -460,9 +480,19 @@ class CodeAgent(CliAgent):
     workspace: Path | None = None  # set by the practice agents
 
     def make_tools(self, context: EpisodeContext) -> FinishingRobotTools:
-        return self.tools_class(
+        robot = self.tools_class(
             context.station, context.lease, context.arm, context.cameras
         )
+        assert isinstance(robot, CodeRobotTools)
+        # Only the kernel's robot tools (robot.inner) take the arms, person role and guard,
+        # as in gemini_amp; the CLI's own tools stay python + finish. Set before the system
+        # prompt builds robot.inner.
+        guard = guard_from_environment(context.cameras, self.model, context.guard)
+        if context.guard and guard is None:
+            context.log("guard_unavailable", reason="the guard needs a camera and a model")
+        robot.arms, robot.role, robot.guard = context.arms or (context.arm,), context.human_role, guard
+        robot.joints = self.joints
+        return robot
 
     async def system_prompt(
         self, robot: FinishingRobotTools, context: EpisodeContext
@@ -474,7 +504,7 @@ class CodeAgent(CliAgent):
             .replace("{workspace}", WORKSPACE_NOTE if self.workspace else "")
             .replace("{tools}", sdk_reference(robot.inner))
             .replace("{context}", json.dumps(await robot.inner.context()))
-        )
+        ) + kernel_notes(robot)
 
     @contextlib.asynccontextmanager
     async def episode(

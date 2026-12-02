@@ -24,6 +24,7 @@ from hebbian_rua.client.llm.gemini import GeminiRobotTools
 from hebbian_rua.client.llm.robot_tools import CallWrapper
 
 from rua_eval.agents.base import AgentResult, EpisodeContext
+from rua_eval.shared_space import SharedSpaceTools, guard_from_environment
 
 INSTRUCTIONS = (
     "You operate one SO-101 robot arm through tools. In the base frame, +X is forward "
@@ -52,8 +53,12 @@ class FinishArguments(BaseModel):
     report: str
 
 
-class FinishingRobotTools(RobotTools):
-    """RUA's robot tools plus `finish`, which ends the episode with a claimed outcome."""
+class FinishingRobotTools(SharedSpaceTools):
+    """RUA's robot tools plus `finish`, which ends the episode with a claimed outcome.
+
+    SharedSpaceTools adds the two-arm scope, wait_for_human and the human guard when the
+    episode asks for them (--arm left,right, --human-role, --guard); otherwise it is RobotTools.
+    """
 
     finished: FinishArguments | None = None
 
@@ -89,6 +94,14 @@ class FinishingRobotTools(RobotTools):
         return [RobotToolResult(calls[0], "finished", is_error=False, data={"finished": True})]
 
 
+def share_space[T: SharedSpaceTools](robot: T, context: EpisodeContext, model: str | None) -> T:
+    """The episode's arms, person role and guard on `robot` (a view when there are two arms)."""
+    guard = guard_from_environment(context.cameras, model, context.guard)
+    if context.guard and guard is None:
+        context.log("guard_unavailable", reason="the guard needs a camera and a model")
+    return robot.share_space(context.arms or (context.arm,), context.human_role, guard)
+
+
 def default_client() -> Any:
     return genai.Client().aio
 
@@ -119,10 +132,15 @@ class ReactAgent:
         self.client_factory = client_factory
 
     async def instructions(self, robot: RobotTools) -> str:
-        return INSTRUCTIONS + json.dumps(await robot.context())
+        notes = robot.shared_space_notes() if isinstance(robot, SharedSpaceTools) else ""
+        intro = INSTRUCTIONS
+        if isinstance(robot, SharedSpaceTools) and robot.two_arms:
+            intro = intro.replace("one SO-101 robot arm", f"{len(robot.arms)} SO-101 robot arms", 1)
+        return intro + json.dumps(await robot.context()) + notes
 
     def tools_for(self, context: EpisodeContext) -> FinishingRobotTools:
         robot = self.tools_class(context.station, context.lease, context.arm, context.cameras)
+        robot = share_space(robot, context, self.model)
         # Cartesian targets only, as RUA's quickstart does.
         return robot.map_tools(filter_sequence_actions(lambda action: action != "joints"))
 
@@ -182,6 +200,7 @@ class ReactAgent:
                     results=[{"is_error": r.is_error, "text": r.text[:2000]} for r in turn.results],
                 )
                 result.recoveries = getattr(robot, "recoveries", 0)
+                result.yields = getattr(robot, "yields", 0)
                 if robot.finished is not None:
                     result.claimed_success = robot.finished.success
                     result.report = robot.finished.report

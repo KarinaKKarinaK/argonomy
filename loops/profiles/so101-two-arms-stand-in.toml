@@ -1,0 +1,4 @@
+# Two SO-101s with no hardware: RUA's no-physics stand-in in the bimanual layout.
+# ./loops.sh sim2  (stand-in on :8893); then ARMS=left,right SIM=2 ./loops.sh run ...
+extends = ["so101-sim-only-no-real-arm", "so101-bimanual-layout"]
+name = "so101-two-arms-stand-in"

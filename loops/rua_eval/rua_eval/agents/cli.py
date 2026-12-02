@@ -23,9 +23,10 @@ from pathlib import Path
 from hebbian_rua import filter_sequence_actions
 
 from rua_eval.agents.base import AgentResult, EpisodeContext
-from rua_eval.agents.react import INSTRUCTIONS, FinishingRobotTools
+from rua_eval.agents.react import INSTRUCTIONS, FinishingRobotTools, share_space
 from rua_eval.bridge import LINE_LIMIT, ToolBridge
 from rua_eval.paths import episode_root
+from rua_eval.shared_space import SharedSpaceTools
 
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 
@@ -68,13 +69,21 @@ class CliAgent:
 
     def make_tools(self, context: EpisodeContext) -> FinishingRobotTools:
         robot = self.tools_class(context.station, context.lease, context.arm, context.cameras)
+        # Two arms, a person role and the guard, as for the Gemini loops (--arm left,right,
+        # --human-role, --guard; rua_eval/shared_space.py). One arm and no person: unchanged.
+        robot = share_space(robot, context, self.model)
         if not self.joints:
             robot = robot.map_tools(filter_sequence_actions(lambda action: action != "joints"))
         return robot
 
     async def system_prompt(self, robot: FinishingRobotTools, context: EpisodeContext) -> str:
         del context
-        return CLI_PREAMBLE + INSTRUCTIONS + json.dumps(await robot.context())
+        intro, notes = INSTRUCTIONS, ""
+        if isinstance(robot, SharedSpaceTools):
+            notes = robot.shared_space_notes()
+            if robot.two_arms:
+                intro = intro.replace("one SO-101 robot arm", f"{len(robot.arms)} SO-101 robot arms", 1)
+        return CLI_PREAMBLE + intro + json.dumps(await robot.context()) + notes
 
     @contextlib.asynccontextmanager
     async def episode(
