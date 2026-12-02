@@ -15,6 +15,7 @@
 </p>
 
 <p align="center">
+  <a href="docs/video/argonomy-demo.mp4">Demo video</a> &nbsp;|&nbsp;
   <a href="#results">Results</a> &nbsp;|&nbsp;
   <a href="#quick-start">Quick start</a> &nbsp;|&nbsp;
   <a href="#how-it-works">How it works</a> &nbsp;|&nbsp;
