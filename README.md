@@ -250,14 +250,15 @@ cd rua-checkout && pnpm test:viewer
 | The microphone worklet keeps sending chunks after the first | `pcm-capture-worklet.test.ts` |
 
 ## Status
-| Part | State on 29 Nov 2026, 16:40 SGT |
+| Part | State on 2 Dec 2026. Everything was last run on 29 Nov 2026, the day of the hackathon. |
 |------|-----------------------------------|
-| Memory, steering, follow-up | Working with `gemini-4-neon` on RUA's stand-in arm. See [Results](#results). |
-| Operator panel | Working in the browser |
-| A run on a physical SO-101 with cameras | Not yet done |
+| Memory, steering, follow-up | Working with `gemini-4-neon` on RUA's simulated arm: 39 of 39 runs completed. See [Results](#results). |
+| Operator panel | Working in the browser, in RUA's viewer |
+| A measured run on a physical SO-101 with cameras | Not yet done. The frames in [On the table](#on-the-table) show the hardware; the benchmark is on the simulated arm. |
 | Hold to talk, read aloud | Written. Not yet tried with a microphone or speakers. |
 | Hands-free voice with Gemini Live | Checked against the real Live API from Node: greeting, small talk with no action, a task, a mid-run question answered from progress notes, a correction, spoken 48 kHz audio ("Robot, pick up the red cube" became a `tell_robot` call, "Stop!" a `stop_robot` call) and spoken replies. The switch and the microphone worklet were checked in the viewer. Tried in Chrome on 29 Nov 2026, 16:18 SGT: the operator said "Can you put the Kit Kat onto the tray?" and Live started that run on the stand-in arm. Not yet tried on a physical arm. |
-| Charts and timeline in the panel | Working in the browser with the benchmark runs |
+| Runs compared panel | Working in the browser with the benchmark runs |
+| Loops workbench, including two arms | Merged into `main`. Its own 53 tests pass. |
 | Our own follower arm | Motors numbered and calibrated, but it cannot be enabled: its base motor runs away when powered. See [docs/ARM.md](docs/ARM.md). |
 
 ### Known limits
@@ -276,6 +277,7 @@ cd rua-checkout && pnpm test:viewer
 | `scripts/compare_runs.py` | Turns, seconds and tokens with and without lessons, from saved runs |
 | `scripts/station_7v4.sh`, `scripts/motors.py`, `arm-configs/` | Our 7.4 V arm: station start, motor numbering, calibration |
 | `docs/WHY.md` | Gaps addressed, before and after row by row, the path to robot skills, what to measure |
+| `docs/video/` | The demo video, 69 seconds, no audio |
 | `docs/ARM.md` | Our arm: setup, fixes and the open base motor fault |
 | `loops/`, `docs/LOOPS.md` | Loops workbench: a studio for comparing agent loops on one or two arms, with a phone camera over LiveKit |
 | `HABIT-policy-training/` | Pinned submodule: training code for the HABIT dataset |
