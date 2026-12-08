@@ -199,7 +199,7 @@ sequenceDiagram
 | `POST /api/voice/session` | Returns a single-use Gemini Live token, so the browser never holds the viewer's key |
 
 ### Files the patch touches
-All paths are under `examples/typescript/` in RUA. 28 files, 2,773 lines added, 28 removed, no new dependencies.
+All paths are under `examples/typescript/` in RUA. 28 files, 2,780 lines added, 28 removed, no new dependencies.
 
 | File | Change |
 |------|--------|

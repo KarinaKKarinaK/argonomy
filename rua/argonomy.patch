@@ -2068,10 +2068,10 @@ index 0000000..d21b8d8
 +}
 diff --git a/examples/typescript/viewer/src/features/agent/operator-panel.tsx b/examples/typescript/viewer/src/features/agent/operator-panel.tsx
 new file mode 100644
-index 0000000..0075c24
+index 0000000..008e5a2
 --- /dev/null
 +++ b/examples/typescript/viewer/src/features/agent/operator-panel.tsx
-@@ -0,0 +1,1000 @@
+@@ -0,0 +1,1007 @@
 +// WHY: The operator's side of a run. A message during a run steers it, a message after a run
 +// starts a follow-up that knows the last one, and lessons kept between runs can be switched off.
 +// Each section is a `control-options` block, the same element the viewer uses for Run options.
@@ -2410,6 +2410,9 @@ index 0000000..0075c24
 +    .slice(0, RUNS_CHARTED)
 +    .reverse();
 +
++  // Percentages only mean something when the same task ran both ways.
++  const tasksWithout = new Set(ranWithout.map((past) => past.request.task));
++  const sameTask = ranWith.some((past) => tasksWithout.has(past.request.task));
 +  // The headline a person can act on: how much lessons changed each measure.
 +  const takeaway = MEASURES.flatMap((measure) => {
 +    const withValue = average(measured(ranWith, measure.of));
@@ -2446,7 +2449,11 @@ index 0000000..0075c24
 +          <div className="joint-chart grid content-start gap-3">
 +            <p className="text-xs">
 +              Averages per finished run.{" "}
-+              {takeaway ? `With lessons: ${takeaway}.` : ""}
++              {sameTask
++                ? takeaway
++                  ? `With lessons: ${takeaway}.`
++                  : ""
++                : "These runs are different tasks, so this is not a like-for-like comparison."}
 +            </p>
 +            {MEASURES.map((measure) => {
 +              const withValue = average(measured(ranWith, measure.of));
