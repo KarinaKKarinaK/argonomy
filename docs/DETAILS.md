@@ -46,6 +46,23 @@ These frames show the hardware. The measured runs in this README are on RUA's si
 
 The panel uses the viewer's own blocks, fonts and components. Nothing in RUA's interface is removed. Three things of RUA's own are changed: the line "Each task starts a new run; history is not carried over" now says that lessons are, the Provider and Model pickers lose a small inset so they line up with the blocks below, and a Runs compared panel is added under the scene.
 
+## Quick start notes
+Needs git, Node 22.22 or newer, pnpm and [uv](https://docs.astral.sh/uv/).
+
+```sh
+scripts/setup_rua.sh          # clones RUA 0.1.11, applies rua/argonomy.patch, builds the viewer
+```
+
+| Then | Command |
+|------|---------|
+| Station, real arm | See Hebbian's [getting-started guide](https://github.com/Hebbian-Robotics/rua/blob/v0.1.11/docs/getting-started.md) |
+| Station, no arm | `uvx --from hebbian-rua==0.1.11 rua serve --profile so101-sim-only-no-real-arm --no-physics-stand-in --local-only-no-remote-cameras --no-recording` |
+| Viewer | `cd rua-checkout && pnpm start:viewer`, then open http://127.0.0.1:8793/viewer/ |
+| Model key | Paste a Gemini key in the viewer's Settings, or put `GEMINI_API_KEY=` in `rua-checkout/.env`. Hands-free voice uses the same key. |
+| Hands-free voice | Press "Talk hands-free" under "Talk to the robot" and allow the microphone. Typing or holding to talk also starts the first task. It uses `gemini-3.8-live`; set `GEMINI_LIVE_MODEL` to use another. |
+
+Scroll the right panel to "Talk to the robot". If `pnpm install` fails with "Failed to switch pnpm", run `node install.js` inside `~/Library/pnpm/.tools/pnpm/12.16.1/node_modules/pnpm` and try again.
+
 ## Tests
 ```sh
 cd rua-checkout && pnpm test:viewer
