@@ -23,6 +23,10 @@
   <a href="docs/WHY.md">Design notes</a>
 </p>
 
+<p align="center">
+  <a href="docs/video/argonomy-demo.mp4"><img src="docs/img/argonomy-demo.gif" alt="Clip from the demo video: the SO-101 arm on the table, then an operator correction mid-move in RUA's viewer, then the lesson kept for later runs" width="720"></a><br>
+  <sub>13 seconds from the <a href="docs/video/argonomy-demo.mp4">69 second demo video</a>. Click for the full video.</sub>
+</p>
 
 <table align="center">
 <tr>
