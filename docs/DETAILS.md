@@ -119,6 +119,7 @@ cd rua-checkout && pnpm test:viewer
 | `scripts/setup_rua.sh` | Clone RUA, apply the patch, build the viewer |
 | `scripts/compare_runs.py` | Turns, seconds and tokens with and without lessons, from saved runs |
 | `scripts/station_7v4.sh`, `scripts/motors.py`, `arm-configs/` | Our 7.4 V arm: station start, motor numbering, calibration |
+| `docs/RESULTS.md`, `docs/ARCHITECTURE.md`, `docs/DETAILS.md` | Full results, architecture and project details moved out of the README |
 | `docs/WHY.md` | Gaps addressed, before and after row by row, the path to robot skills, what to measure |
 | `video/` | The demo video, 69 seconds, no audio |
 | `docs/ARM.md` | Our arm: setup, fixes and the open base motor fault |

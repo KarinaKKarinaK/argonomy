@@ -15,7 +15,7 @@ Back to the [README](../README.md).
 | Tests | 207 | 230 (RUA's 207 still pass) |
 | Teleoperation or training needed | None | None |
 
-The run figures are from the benchmark in the benchmark below, on RUA's simulated arm.
+The run figures are from the benchmark below, on RUA's simulated arm.
 
 ## Benchmark
 Measured on 29 November 2026, 15:05 to 15:38 SGT, through the patched viewer with `gemini-4-neon` at low reasoning effort. The arm was **RUA's no-physics stand-in with no camera**, so these show the software path working with a real model. They say nothing yet about a physical arm.
